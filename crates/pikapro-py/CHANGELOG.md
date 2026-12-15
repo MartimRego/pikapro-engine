@@ -7,6 +7,18 @@ crates have their own [changelog](../../CHANGELOG.md).
 
 ## Unreleased
 
+### Added
+
+- `pikapro.move_data(format="gen9vgc")`: per-move static data as a dict of
+  numpy arrays indexed by move ID (the move columns of `Battle.arrays()` and
+  `names("moves")`): base power, accuracy (-1: never misses), type ID,
+  category, priority, target, max PP, contact/protect/sound/multi-hit/spread
+  flags, hit range, and drain/recoil fractions. `MOVE_CATEGORY_CODES` and
+  `MOVE_TARGET_CODES` name its category and target codes.
+- `pikapro.type_chart()`: the Gen 6+ type chart as a float64 `(18, 18)`
+  attack-by-defense multiplier array, indexed by the type IDs of the
+  `type1`/`type2` columns.
+
 ### Changed (breaking)
 
 - `validate` rejects 24 Pokémon in Reg M-C (`gen9championsvgc2026regmc`

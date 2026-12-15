@@ -63,6 +63,19 @@ The version of the action layout: `ActionSpace`'s slot-action, choice and team-p
 
 The columns of the field row of the raw state arrays.
 
+### `pikapro.MOVE_CATEGORY_CODES`
+
+`list`: `['physical', 'special', 'status']`
+
+The `category` codes of `move_data`, by value.
+
+### `pikapro.MOVE_TARGET_CODES`
+
+`list`: `<list of 15>`
+
+The `target` codes of `move_data`, by value: Showdown's `MoveTarget`
+strings, in name order (`normal`, `adjacentFoe`, ..., `scripted`).
+
 ### `pikapro.POKEMON_COLUMNS`
 
 `list`: `<list of 52>`
@@ -675,6 +688,37 @@ The variant name of a typed value: `value` itself for a unit
 variant (a `str` such as `"Burn"`), `value._variant` for a
 `Record`.
 
+### `pikapro.move_data(format='gen9vgc')`
+
+Per-move data, indexed by move ID (the move columns of `Battle.arrays()`,
+`names("moves")` and `MoveId`s in records): a dict of numpy arrays, one
+entry per move. Fields:
+
+- `base_power`: int16. The dex base power (0 for status moves and for
+  moves that compute their own, such as Low Kick or Gyro Ball).
+- `accuracy`: int16. Percent, or -1 for a move that never misses
+  (Showdown's `accuracy: true`).
+- `type`: int8. The move's type ID, the same IDs as the `type1`/`type2`
+  columns (0 Normal, 1 Fire, ..., 17 Fairy; `names("types")`).
+- `category`: int8. The `MOVE_CATEGORY_CODES` index: 0 physical, 1
+  special, 2 status.
+- `priority`: int8. The priority bracket.
+- `target`: int8. The `MOVE_TARGET_CODES` index (Showdown's
+  `MoveTarget` string, in `name` order).
+- `pp`: int16. Maximum PP in a set under the format's mechanics
+  (Showdown's `calculatePP` with every PP Up; Champions uses its own
+  base PP and formula).
+- `contact`, `protect`, `sound`, `multi_hit`, `is_spread`: bool. The
+  Showdown move flags of those names, whether `multihit` is set, and
+  whether the move is a spread move (targets `allAdjacentFoes` or
+  `allAdjacent`).
+- `min_hits`, `max_hits`: int8. The number of hits of a multi-hit move,
+  (0, 0) when it is not one.
+- `drain`, `recoil`: float32. The fraction of damage dealt restored to
+  the user (drain) or dealt back to it (recoil), 0.0 when none.
+
+`format` gives the dex and the PP mechanics (`"gen9vgc"` by default).
+
 ### `pikapro.names(table, format='gen9vgc')`
 
 Every name of a table, indexed by ID: `"species"`, `"moves"`,
@@ -884,6 +928,13 @@ user's side; `None` for no target (or not a move).
 Showdown's `toID`: the text lowercased, with everything but `a-z` and
 `0-9` removed (`"Flabébé"` -> `"flabb"`, `"[Gen 9] VGC 2025 Reg I"` ->
 `"gen9vgc2025regi"`). The engine's own (`pikapro_data::to_id`).
+
+### `pikapro.type_chart()`
+
+The Gen 6+ type chart as a float64 `(18, 18)` array:
+`chart[attack_type, defense_type]` is the damage multiplier (0, 0.25,
+0.5, 1, 2 or 4). Rows and columns are the 18 type IDs of the `type1`/
+`type2` columns (`names("types")[:18]`).
 
 ### `pikapro.validate(team, format)`
 

@@ -14,6 +14,7 @@ use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyList, PyString, PyTuple};
 
 use pikapro::{BattleRng, Choice, Format, Gimmick, MAX_TEAM, Seed, SideId, SlotAction, Target};
+use pikapro_data::{MoveCategory, MoveFlags, MoveTarget, Type};
 use pikapro_protocol::{Perspective, TeamSheet, export_sheet, pack_team};
 use pikapro_rl::vec::Teams;
 
@@ -2203,6 +2204,114 @@ fn names(table: &str, format: &str) -> PyResult<Vec<&'static str>> {
     })
 }
 
+/// Per-move data, indexed by move ID (the move columns of `Battle.arrays()`,
+/// `names("moves")` and `MoveId`s in records): a dict of numpy arrays, one
+/// entry per move. Fields:
+///
+/// * `base_power`: int16. The dex base power (0 for status moves and for
+///   moves that compute their own, such as Low Kick or Gyro Ball).
+/// * `accuracy`: int16. Percent, or -1 for a move that never misses
+///   (Showdown's `accuracy: true`).
+/// * `type`: int8. The move's type ID, the same IDs as the `type1`/`type2`
+///   columns (0 Normal, 1 Fire, ..., 17 Fairy; `names("types")`).
+/// * `category`: int8. The `MOVE_CATEGORY_CODES` index: 0 physical, 1
+///   special, 2 status.
+/// * `priority`: int8. The priority bracket.
+/// * `target`: int8. The `MOVE_TARGET_CODES` index (Showdown's
+///   `MoveTarget` string, in `name` order).
+/// * `pp`: int16. Maximum PP in a set under the format's mechanics
+///   (Showdown's `calculatePP` with every PP Up; Champions uses its own
+///   base PP and formula).
+/// * `contact`, `protect`, `sound`, `multi_hit`, `is_spread`: bool. The
+///   Showdown move flags of those names, whether `multihit` is set, and
+///   whether the move is a spread move (targets `allAdjacentFoes` or
+///   `allAdjacent`).
+/// * `min_hits`, `max_hits`: int8. The number of hits of a multi-hit move,
+///   (0, 0) when it is not one.
+/// * `drain`, `recoil`: float32. The fraction of damage dealt restored to
+///   the user (drain) or dealt back to it (recoil), 0.0 when none.
+///
+/// `format` gives the dex and the PP mechanics (`"gen9vgc"` by default).
+#[pyfunction]
+#[pyo3(signature = (format="gen9vgc"))]
+fn move_data<'py>(py: Python<'py>, format: &str) -> PyResult<Bound<'py, PyDict>> {
+    let format = format_arg(format)?;
+    let n = format.dex.moves.len();
+    let mut base_power = Vec::with_capacity(n);
+    let mut accuracy = Vec::with_capacity(n);
+    let mut ty = Vec::with_capacity(n);
+    let mut category = Vec::with_capacity(n);
+    let mut priority = Vec::with_capacity(n);
+    let mut target = Vec::with_capacity(n);
+    let mut pp = Vec::with_capacity(n);
+    let mut contact = Vec::with_capacity(n);
+    let mut protect = Vec::with_capacity(n);
+    let mut sound = Vec::with_capacity(n);
+    let mut multi_hit = Vec::with_capacity(n);
+    let mut is_spread = Vec::with_capacity(n);
+    let mut min_hits = Vec::with_capacity(n);
+    let mut max_hits = Vec::with_capacity(n);
+    let mut drain = Vec::with_capacity(n);
+    let mut recoil = Vec::with_capacity(n);
+    for m in format.dex.moves {
+        base_power.push(i16::from(m.base_power));
+        accuracy.push(m.accuracy.map_or(-1, i16::from));
+        ty.push(m.ty as i8);
+        category.push(m.category as i8);
+        priority.push(m.priority);
+        target.push(m.target as i8);
+        pp.push(i16::from(pikapro::battle::move_max_pp(format.mechanics, m)));
+        contact.push(m.flags.contains(MoveFlags::CONTACT));
+        protect.push(m.flags.contains(MoveFlags::PROTECT));
+        sound.push(m.flags.contains(MoveFlags::SOUND));
+        multi_hit.push(m.multihit.is_some());
+        is_spread.push(matches!(m.target, MoveTarget::AllAdjacentFoes | MoveTarget::AllAdjacent));
+        let (lo, hi) = m.multihit.unwrap_or((0, 0));
+        min_hits.push(lo as i8);
+        max_hits.push(hi as i8);
+        let fraction =
+            |f: Option<pikapro_data::Fraction>| f.map_or(0.0f32, |f| f32::from(f.numerator) / f32::from(f.denominator));
+        drain.push(fraction(m.drain));
+        recoil.push(fraction(m.recoil));
+    }
+    let d = PyDict::new(py);
+    d.set_item("base_power", PyArray1::from_vec(py, base_power))?;
+    d.set_item("accuracy", PyArray1::from_vec(py, accuracy))?;
+    d.set_item("type", PyArray1::from_vec(py, ty))?;
+    d.set_item("category", PyArray1::from_vec(py, category))?;
+    d.set_item("priority", PyArray1::from_vec(py, priority))?;
+    d.set_item("target", PyArray1::from_vec(py, target))?;
+    d.set_item("pp", PyArray1::from_vec(py, pp))?;
+    d.set_item("contact", PyArray1::from_vec(py, contact))?;
+    d.set_item("protect", PyArray1::from_vec(py, protect))?;
+    d.set_item("sound", PyArray1::from_vec(py, sound))?;
+    d.set_item("multi_hit", PyArray1::from_vec(py, multi_hit))?;
+    d.set_item("is_spread", PyArray1::from_vec(py, is_spread))?;
+    d.set_item("min_hits", PyArray1::from_vec(py, min_hits))?;
+    d.set_item("max_hits", PyArray1::from_vec(py, max_hits))?;
+    d.set_item("drain", PyArray1::from_vec(py, drain))?;
+    d.set_item("recoil", PyArray1::from_vec(py, recoil))?;
+    Ok(d)
+}
+
+/// The Gen 6+ type chart as a float64 `(18, 18)` array:
+/// `chart[attack_type, defense_type]` is the damage multiplier (0, 0.25,
+/// 0.5, 1, 2 or 4). Rows and columns are the 18 type IDs of the `type1`/
+/// `type2` columns (`names("types")[:18]`).
+#[pyfunction]
+fn type_chart<'py>(py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+    let mut out = Vec::with_capacity(Type::COUNT * Type::COUNT);
+    for attack in Type::ALL {
+        for defense in Type::ALL {
+            out.push(match attack.against(defense) {
+                pikapro_data::Effectiveness::Immune => 0.0,
+                pikapro_data::Effectiveness::Exp(n) => 2.0f64.powi(i32::from(n)),
+            });
+        }
+    }
+    crate::rl::array(py, out, vec![Type::COUNT, Type::COUNT])
+}
+
 /// Panics on purpose (tests of how a Rust panic reaches Python).
 #[pyfunction]
 fn _panic(message: &str) {
@@ -2245,6 +2354,8 @@ fn _pikapro(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(pack, m)?)?;
     m.add_function(wrap_pyfunction!(export, m)?)?;
     m.add_function(wrap_pyfunction!(names, m)?)?;
+    m.add_function(wrap_pyfunction!(move_data, m)?)?;
+    m.add_function(wrap_pyfunction!(type_chart, m)?)?;
     m.add_function(wrap_pyfunction!(to_id, m)?)?;
     m.add_function(wrap_pyfunction!(_wilson, m)?)?;
     m.add_function(wrap_pyfunction!(_panic, m)?)?;
@@ -2255,6 +2366,8 @@ fn _pikapro(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("WEATHER_CODES", arrays::WEATHER_CODES.to_vec())?;
     m.add("TERRAIN_CODES", arrays::TERRAIN_CODES.to_vec())?;
     m.add("REQUEST_CODES", arrays::REQUEST_CODES.to_vec())?;
+    m.add("MOVE_CATEGORY_CODES", MoveCategory::ALL.iter().map(|c| c.name()).collect::<Vec<_>>())?;
+    m.add("MOVE_TARGET_CODES", MoveTarget::ALL.iter().map(|t| t.name()).collect::<Vec<_>>())?;
     m.add("VOLATILE_NAMES", crate::volatiles::volatile_names())?;
     crate::rl::register(m)?;
     crate::view::register(m)?;

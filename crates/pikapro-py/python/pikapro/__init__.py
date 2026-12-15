@@ -35,6 +35,8 @@ import numpy as _np
 
 from ._pikapro import (  # noqa: F401
     FIELD_COLUMNS,
+    MOVE_CATEGORY_CODES,
+    MOVE_TARGET_CODES,
     POKEMON_COLUMNS,
     REQUEST_CODES,
     SIDE_COLUMNS,
@@ -52,11 +54,13 @@ from ._pikapro import (  # noqa: F401
     SlotAction,
     export,
     formats,
+    move_data,
     names,
     pack,
     regulations,
     sample_team,
     to_id,
+    type_chart,
     validate,
 )
 
@@ -71,6 +75,8 @@ __all__ = [
     "Record",
     "SlotAction",
     "FIELD_COLUMNS",
+    "MOVE_CATEGORY_CODES",
+    "MOVE_TARGET_CODES",
     "POKEMON_COLUMNS",
     "REQUEST_CODES",
     "SIDE_COLUMNS",
@@ -82,6 +88,7 @@ __all__ = [
     "export",
     "formats",
     "kind",
+    "move_data",
     "names",
     "pack",
     "random_team",
@@ -90,6 +97,7 @@ __all__ = [
     "sample_team",
     "sample_uniform",
     "to_id",
+    "type_chart",
     "validate",
     "volatiles",
 ]

@@ -100,6 +100,20 @@ pub enum MoveCategory {
     Status,
 }
 
+impl MoveCategory {
+    /// Every category, in code order.
+    pub const ALL: [MoveCategory; 3] = [MoveCategory::Physical, MoveCategory::Special, MoveCategory::Status];
+
+    /// The category's name (`"physical"`, `"special"`, `"status"`).
+    pub const fn name(self) -> &'static str {
+        match self {
+            MoveCategory::Physical => "physical",
+            MoveCategory::Special => "special",
+            MoveCategory::Status => "status",
+        }
+    }
+}
+
 /// Who a move may target, mirroring Showdown's `MoveTarget` strings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum MoveTarget {
@@ -136,6 +150,46 @@ pub enum MoveTarget {
 }
 
 impl MoveTarget {
+    /// Every target, in code order.
+    pub const ALL: [MoveTarget; 15] = [
+        MoveTarget::Normal,
+        MoveTarget::AdjacentFoe,
+        MoveTarget::AdjacentAlly,
+        MoveTarget::AdjacentAllyOrSelf,
+        MoveTarget::Any,
+        MoveTarget::AllAdjacentFoes,
+        MoveTarget::AllAdjacent,
+        MoveTarget::User,
+        MoveTarget::Allies,
+        MoveTarget::AllySide,
+        MoveTarget::FoeSide,
+        MoveTarget::All,
+        MoveTarget::RandomNormal,
+        MoveTarget::AllyTeam,
+        MoveTarget::Scripted,
+    ];
+
+    /// Showdown's `MoveTarget` string (`"normal"`, `"allAdjacentFoes"`, ...).
+    pub const fn name(self) -> &'static str {
+        match self {
+            MoveTarget::Normal => "normal",
+            MoveTarget::AdjacentFoe => "adjacentFoe",
+            MoveTarget::AdjacentAlly => "adjacentAlly",
+            MoveTarget::AdjacentAllyOrSelf => "adjacentAllyOrSelf",
+            MoveTarget::Any => "any",
+            MoveTarget::AllAdjacentFoes => "allAdjacentFoes",
+            MoveTarget::AllAdjacent => "allAdjacent",
+            MoveTarget::User => "self",
+            MoveTarget::Allies => "allies",
+            MoveTarget::AllySide => "allySide",
+            MoveTarget::FoeSide => "foeSide",
+            MoveTarget::All => "all",
+            MoveTarget::RandomNormal => "randomNormal",
+            MoveTarget::AllyTeam => "allyTeam",
+            MoveTarget::Scripted => "scripted",
+        }
+    }
+
     /// Whether the player must pick a target for this move in a multi-battle.
     pub const fn requires_choice(self) -> bool {
         matches!(

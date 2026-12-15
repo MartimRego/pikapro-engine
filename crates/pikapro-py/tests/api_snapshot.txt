@@ -83,6 +83,8 @@ class Choice()
     order: attribute
     team(order): staticmethod
 FIELD_COLUMNS: list = <list of 12, 49cb0f8673b5d284>
+MOVE_CATEGORY_CODES: list = ['physical', 'special', 'status']
+MOVE_TARGET_CODES: list = <list of 15, b238d5481cfc6d72>
 POKEMON_COLUMNS: list = <list of 52, eba5cd5370042e6f>
 REQUEST_CODES: list = ['wait', 'team_preview', 'move', 'force_switch']
 class RandomPolicy(seed)
@@ -113,6 +115,7 @@ def column(name, columns=<list of 52, eba5cd5370042e6f>)
 def export(team, format)
 def formats()
 def kind(value)
+def move_data(format='gen9vgc')
 def names(table, format='gen9vgc')
 def pack(team, format)
 def random_team(format, mode='uniform', seed=0, *, packed=False, **options)
@@ -121,6 +124,7 @@ def sample_slots(pool, rng)
 def sample_team(format)
 def sample_uniform(masks, rng)
 def to_id(text)
+def type_chart()
 def validate(team, format)
 def volatiles(bits)
 
