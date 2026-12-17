@@ -2356,6 +2356,8 @@ fn _pikapro(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(names, m)?)?;
     m.add_function(wrap_pyfunction!(move_data, m)?)?;
     m.add_function(wrap_pyfunction!(type_chart, m)?)?;
+    m.add_function(wrap_pyfunction!(crate::obs2::obs2_encode, m)?)?;
+    m.add_function(wrap_pyfunction!(crate::obs2::obs2_encode_batch, m)?)?;
     m.add_function(wrap_pyfunction!(to_id, m)?)?;
     m.add_function(wrap_pyfunction!(_wilson, m)?)?;
     m.add_function(wrap_pyfunction!(_panic, m)?)?;

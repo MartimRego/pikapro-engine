@@ -1044,6 +1044,11 @@ impl Staleness {
 pub struct EndlessState(u8);
 
 impl EndlessState {
+    /// The raw packed byte (the value the Python state record exposes).
+    pub const fn value(self) -> u8 {
+        self.0
+    }
+
     const STALENESS: u8 = 0;
     const VOLATILE: u8 = 2;
     const PENDING: u8 = 4;
