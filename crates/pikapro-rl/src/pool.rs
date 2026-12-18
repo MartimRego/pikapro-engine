@@ -1195,13 +1195,13 @@ impl<S: Slot> Pool<S> {
     /// How long the last call's calling thread waited for the workers once
     /// no shard was left to claim (the barrier's cost, with the copies of
     /// the shards that finished meanwhile).
-    pub(crate) fn last_wait(&self) -> Duration {
+    pub fn last_wait(&self) -> Duration {
         Duration::from_nanos(self.last_wait.load(Ordering::Relaxed))
     }
 
     /// Each shard's first battle and number of battles, in order: the
     /// shards are contiguous and cover every battle.
-    pub(crate) fn shard_bounds(&self) -> Vec<(usize, usize)> {
+    pub fn shard_bounds(&self) -> Vec<(usize, usize)> {
         let _running = lock(&self.running);
         self.shards.iter().map(|s| lock(s)).map(|s| (s.start, s.envs.len())).collect()
     }
@@ -1215,7 +1215,7 @@ impl<S: Slot> Pool<S> {
     /// order. Errors and panics as in [`Pool::run_shards`];
     /// [`Pool::last_wait`] is the calling thread's wait for the others once
     /// it ran out of shards.
-    pub(crate) fn run_parts<P, J>(&self, parts: Vec<P>, job: J, mut collect: impl FnMut(&S::Out)) -> Result<(), String>
+    pub fn run_parts<P, J>(&self, parts: Vec<P>, job: J, mut collect: impl FnMut(&S::Out)) -> Result<(), String>
     where
         P: Send,
         J: Fn(usize, &mut [Env<S>], &mut S::Out, &PoolConfig, &mut P) -> Result<(), String> + Sync,

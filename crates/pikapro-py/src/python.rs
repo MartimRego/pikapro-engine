@@ -1843,6 +1843,75 @@ impl PyBattlePool {
         Ok(d)
     }
 
+    /// Native obs2 encodings of a list of `(battle, side)` pairs: a dict of
+    /// the 12 obs2 arrays with leading batch axis `(len(pairs), ...)`, as
+    /// `pikapro.obs2_encode_batch` (encoded from each battle's current
+    /// state, on the pool's threads, GIL released). `pairs=None` encodes
+    /// every battle's side 0 then side 1.
+    #[pyo3(signature = (pairs=None))]
+    fn obs2<'py>(
+        &self,
+        py: Python<'py>,
+        pairs: Option<&Bound<'py, PyAny>>,
+    ) -> PyResult<Bound<'py, PyDict>> {
+        let n = self.pool.len();
+        let mut out: Vec<(usize, usize)> = Vec::new();
+        match pairs {
+            None => {
+                for i in 0..n {
+                    out.push((i, 0));
+                    out.push((i, 1));
+                }
+            }
+            Some(obj) => {
+                let items: Vec<Bound<'_, PyAny>> = obj
+                    .extract()
+                    .map_err(|_| PyTypeError::new_err("pairs must be a list of (battle, side) pairs"))?;
+                for item in items {
+                    let pair: (i64, i64) = item
+                        .extract()
+                        .map_err(|_| PyTypeError::new_err("each pair must be (battle, side) ints"))?;
+                    let (b, side) = pair;
+                    if b < 0 || b as usize >= n {
+                        return Err(PyIndexError::new_err(format!(
+                            "battle {b} is out of range (0 to {})",
+                            n.saturating_sub(1)
+                        )));
+                    }
+                    if side != 0 && side != 1 {
+                        return Err(PyValueError::new_err("side must be 0 or 1"));
+                    }
+                    out.push((b as usize, side as usize));
+                }
+            }
+        }
+        crate::obs2::obs2_encode_pool(py, &self.pool, out)
+    }
+
+    /// Replaces entries of the list-of-pairs `teams` source: `updates` is a
+    /// list of `(position, (team1, team2))` with team texts (Showdown
+    /// export or packed). Future episodes at `position` play the new pair;
+    /// an episode under way keeps its teams. Errors change nothing.
+    fn set_pairs(&self, py: Python<'_>, updates: &Bound<'_, PyAny>) -> PyResult<()> {
+        let items: Vec<Bound<'_, PyAny>> = updates
+            .extract()
+            .map_err(|_| PyTypeError::new_err("updates must be a list of (position, (team1, team2))"))?;
+        let cfg = self.pool.config();
+        let format = &cfg.format;
+        let mut parsed: Vec<(usize, Arc<[TeamSheet; 2]>)> = Vec::with_capacity(items.len());
+        for item in items {
+            let (pos, pair): (usize, (String, String)) = item
+                .extract()
+                .map_err(|_| PyTypeError::new_err("each update must be (position, (team1, team2))"))?;
+            let sheets = [
+                game::parse_team(&pair.0, format).map_err(|e| err(format!("p1 {e}")))?,
+                game::parse_team(&pair.1, format).map_err(|e| err(format!("p2 {e}")))?,
+            ];
+            parsed.push((pos, Arc::new(sheets)));
+        }
+        py.detach(|| self.pool.set_pairs(parsed)).map_err(err)
+    }
+
     /// The raw state as int32 arrays: Pokémon `(n, 2, 6,
     /// len(POKEMON_COLUMNS))`, sides `(n, 2, len(SIDE_COLUMNS))`, field
     /// `(n, len(FIELD_COLUMNS))`.

@@ -124,7 +124,76 @@ struct ObsArrays {
     mask_f: Vec<bool>,
 }
 
+/// One state's slice of the output arrays (single or one batch row).
+struct ObsView<'a> {
+    cat_p: &'a mut [i32],
+    num_p: &'a mut [f32],
+    mask_p: &'a mut [bool],
+    cat_m: &'a mut [i32],
+    num_m: &'a mut [f32],
+    mask_m: &'a mut [bool],
+    cat_s: &'a mut [i32],
+    num_s: &'a mut [f32],
+    mask_s: &'a mut [bool],
+    cat_f: &'a mut [i32],
+    num_f: &'a mut [f32],
+    mask_f: &'a mut [bool],
+}
+
+/// A shard's contiguous rows of a batch `ObsArrays` (safe disjoint slices
+/// split from the output before the pool threads write them).
+struct ObsChunk<'a> {
+    cat_p: &'a mut [i32],
+    num_p: &'a mut [f32],
+    mask_p: &'a mut [bool],
+    cat_m: &'a mut [i32],
+    num_m: &'a mut [f32],
+    mask_m: &'a mut [bool],
+    cat_s: &'a mut [i32],
+    num_s: &'a mut [f32],
+    mask_s: &'a mut [bool],
+    cat_f: &'a mut [i32],
+    num_f: &'a mut [f32],
+    mask_f: &'a mut [bool],
+}
+
+impl<'a> ObsChunk<'a> {
+    fn view_at(&mut self, i: usize) -> ObsView<'_> {
+        ObsView {
+            cat_p: &mut self.cat_p[i * P_CAT_LEN..(i + 1) * P_CAT_LEN],
+            num_p: &mut self.num_p[i * P_NUM_LEN..(i + 1) * P_NUM_LEN],
+            mask_p: &mut self.mask_p[i * N_POKEMON_TOKENS..(i + 1) * N_POKEMON_TOKENS],
+            cat_m: &mut self.cat_m[i * M_CAT_LEN..(i + 1) * M_CAT_LEN],
+            num_m: &mut self.num_m[i * M_NUM_LEN..(i + 1) * M_NUM_LEN],
+            mask_m: &mut self.mask_m[i * N_MOVE_TOKENS..(i + 1) * N_MOVE_TOKENS],
+            cat_s: &mut self.cat_s[i * S_CAT_LEN..(i + 1) * S_CAT_LEN],
+            num_s: &mut self.num_s[i * S_NUM_LEN..(i + 1) * S_NUM_LEN],
+            mask_s: &mut self.mask_s[i * N_SIDE_TOKENS..(i + 1) * N_SIDE_TOKENS],
+            cat_f: &mut self.cat_f[i * F_CAT_LEN..(i + 1) * F_CAT_LEN],
+            num_f: &mut self.num_f[i * F_NUM_LEN..(i + 1) * F_NUM_LEN],
+            mask_f: &mut self.mask_f[i * N_FIELD_TOKENS..(i + 1) * N_FIELD_TOKENS],
+        }
+    }
+}
+
 impl ObsArrays {
+    fn view_at(&mut self, i: usize) -> ObsView<'_> {
+        ObsView {
+            cat_p: &mut self.cat_p[i * P_CAT_LEN..(i + 1) * P_CAT_LEN],
+            num_p: &mut self.num_p[i * P_NUM_LEN..(i + 1) * P_NUM_LEN],
+            mask_p: &mut self.mask_p[i * N_POKEMON_TOKENS..(i + 1) * N_POKEMON_TOKENS],
+            cat_m: &mut self.cat_m[i * M_CAT_LEN..(i + 1) * M_CAT_LEN],
+            num_m: &mut self.num_m[i * M_NUM_LEN..(i + 1) * M_NUM_LEN],
+            mask_m: &mut self.mask_m[i * N_MOVE_TOKENS..(i + 1) * N_MOVE_TOKENS],
+            cat_s: &mut self.cat_s[i * S_CAT_LEN..(i + 1) * S_CAT_LEN],
+            num_s: &mut self.num_s[i * S_NUM_LEN..(i + 1) * S_NUM_LEN],
+            mask_s: &mut self.mask_s[i * N_SIDE_TOKENS..(i + 1) * N_SIDE_TOKENS],
+            cat_f: &mut self.cat_f[i * F_CAT_LEN..(i + 1) * F_CAT_LEN],
+            num_f: &mut self.num_f[i * F_NUM_LEN..(i + 1) * F_NUM_LEN],
+            mask_f: &mut self.mask_f[i * N_FIELD_TOKENS..(i + 1) * N_FIELD_TOKENS],
+        }
+    }
+
     fn new() -> Self {
         ObsArrays {
             cat_p: vec![0; P_CAT_LEN],
@@ -175,9 +244,16 @@ impl ObsArrays {
     }
 
     fn copy_from(&mut self, i: usize, src: &ObsArrays) {
+        self.copy_slice(i, src, 0);
+    }
+
+    /// Copies element `src_i` of a batch `src` into element `dst_i` of this
+    /// (batch) `ObsArrays`.
+    fn copy_slice(&mut self, dst_i: usize, src: &ObsArrays, src_i: usize) {
         macro_rules! cp {
             ($field:ident, $len:expr) => {
-                self.$field[i * $len..(i + 1) * $len].copy_from_slice(&src.$field);
+                self.$field[dst_i * $len..(dst_i + 1) * $len]
+                    .copy_from_slice(&src.$field[src_i * $len..(src_i + 1) * $len]);
             };
         }
         cp!(cat_p, P_CAT_LEN);
@@ -383,8 +459,8 @@ fn eff_log2(att: Type, defs: &[u8]) -> f32 {
 // ---------------------------------------------------------------------------
 // Encoder.
 
-fn encode_into(state: &BattleState, side: usize, out: &mut ObsArrays) {
-    let ObsArrays {
+fn encode_into(state: &BattleState, side: usize, out: ObsView<'_>) {
+    let ObsView {
         cat_p,
         num_p,
         mask_p,
@@ -1382,7 +1458,7 @@ pub(crate) fn obs2_encode<'py>(
         return Err(PyValueError::new_err("side must be 0 or 1"));
     }
     let mut out = ObsArrays::new();
-    encode_into(battle.game.battle.state(), side, &mut out);
+    encode_into(battle.game.battle.state(), side, out.view_at(0));
     out.to_dict(py, None)
 }
 
@@ -1400,7 +1476,6 @@ pub(crate) fn obs2_encode_batch<'py>(
         ));
     }
     let mut big = ObsArrays::new_batch(n);
-    let mut tmp = ObsArrays::new();
     for i in 0..n {
         let item = battles.get_item(i)?;
         let b: PyRef<'_, PyBattle> = item.extract()?;
@@ -1408,9 +1483,160 @@ pub(crate) fn obs2_encode_batch<'py>(
         if side > 1 {
             return Err(PyValueError::new_err("side must be 0 or 1"));
         }
-        tmp.zero();
-        encode_into(b.game.battle.state(), side, &mut tmp);
-        big.copy_from(i, &tmp);
+        encode_into(b.game.battle.state(), side, big.view_at(i));
     }
     big.to_dict(py, Some(n))
+}
+
+/// Native obs2 encode over a [`Pool`]: `pairs` is a list of `(battle index,
+/// side)` in output order; returns the 12 obs2 arrays with leading batch
+/// axis `(pairs.len(), ...)`, encoded on the pool's threads with the GIL
+/// released. Failed (poisoned) battles are an error.
+pub(crate) fn obs2_encode_pool<'py>(
+    py: Python<'py>,
+    pool: &pikapro_rl::pool::Pool,
+    pairs: Vec<(usize, usize)>,
+) -> PyResult<Bound<'py, PyDict>> {
+    use pyo3::exceptions::PyRuntimeError;
+
+    let bounds = pool.shard_bounds();
+    let n_pairs = pairs.len();
+    let n_shards = bounds.len();
+    // Sort the requests by battle index so every shard's rows are contiguous
+    // in the output batch (the actor's pair list is already sorted; an
+    // unsorted list is reordered once after encoding).
+    let mut order: Vec<(usize, usize, usize)> = Vec::with_capacity(n_pairs);
+    for (out_pos, &(b, side)) in pairs.iter().enumerate() {
+        let k = bounds.partition_point(|&(start, _len)| start <= b);
+        if k == 0 || b >= bounds[k - 1].0 + bounds[k - 1].1 {
+            return Err(pyo3::exceptions::PyIndexError::new_err(format!(
+                "battle {b} is out of range (0 to {})",
+                pool.len().saturating_sub(1)
+            )));
+        }
+        if side > 1 {
+            return Err(PyValueError::new_err("side must be 0 or 1"));
+        }
+        order.push((out_pos, b, side));
+    }
+    let sorted_input = order.windows(2).all(|w| w[0].0 < w[1].0 && w[0].1 <= w[1].1);
+    if sorted_input {
+        // Already sorted by battle index: rows are in request order.
+    } else {
+        order.sort_by_key(|&(out_pos, b, _)| (b, out_pos));
+    }
+    // Per-shard row ranges in the sorted output (shards are contiguous).
+    let mut ranges = Vec::with_capacity(n_shards);
+    let mut counts = Vec::with_capacity(n_shards);
+    let mut pos = 0usize;
+    for &(start, len) in &bounds {
+        let lo = pos;
+        while pos < n_pairs && order[pos].1 < start + len {
+            debug_assert!(order[pos].1 >= start);
+            pos += 1;
+        }
+        ranges.push((lo, pos));
+        counts.push(pos - lo);
+    }
+    debug_assert_eq!(pos, n_pairs);
+    let mut big = ObsArrays::new_batch(n_pairs);
+    let res = py.detach(|| {
+        let ObsArrays {
+            cat_p,
+            num_p,
+            mask_p,
+            cat_m,
+            num_m,
+            mask_m,
+            cat_s,
+            num_s,
+            mask_s,
+            cat_f,
+            num_f,
+            mask_f,
+        } = &mut big;
+        let mut r_cat_p: &mut [i32] = cat_p.as_mut_slice();
+        let mut r_num_p: &mut [f32] = num_p.as_mut_slice();
+        let mut r_mask_p: &mut [bool] = mask_p.as_mut_slice();
+        let mut r_cat_m: &mut [i32] = cat_m.as_mut_slice();
+        let mut r_num_m: &mut [f32] = num_m.as_mut_slice();
+        let mut r_mask_m: &mut [bool] = mask_m.as_mut_slice();
+        let mut r_cat_s: &mut [i32] = cat_s.as_mut_slice();
+        let mut r_num_s: &mut [f32] = num_s.as_mut_slice();
+        let mut r_mask_s: &mut [bool] = mask_s.as_mut_slice();
+        let mut r_cat_f: &mut [i32] = cat_f.as_mut_slice();
+        let mut r_num_f: &mut [f32] = num_f.as_mut_slice();
+        let mut r_mask_f: &mut [bool] = mask_f.as_mut_slice();
+        let mut chunks: Vec<ObsChunk<'_>> = Vec::with_capacity(n_shards);
+        for &cnt in &counts {
+            let (cp, rest) = r_cat_p.split_at_mut(cnt * P_CAT_LEN);
+            r_cat_p = rest;
+            let (np, rest) = r_num_p.split_at_mut(cnt * P_NUM_LEN);
+            r_num_p = rest;
+            let (mp, rest) = r_mask_p.split_at_mut(cnt * N_POKEMON_TOKENS);
+            r_mask_p = rest;
+            let (cm, rest) = r_cat_m.split_at_mut(cnt * M_CAT_LEN);
+            r_cat_m = rest;
+            let (nm, rest) = r_num_m.split_at_mut(cnt * M_NUM_LEN);
+            r_num_m = rest;
+            let (mm, rest) = r_mask_m.split_at_mut(cnt * N_MOVE_TOKENS);
+            r_mask_m = rest;
+            let (cs, rest) = r_cat_s.split_at_mut(cnt * S_CAT_LEN);
+            r_cat_s = rest;
+            let (ns, rest) = r_num_s.split_at_mut(cnt * S_NUM_LEN);
+            r_num_s = rest;
+            let (ms, rest) = r_mask_s.split_at_mut(cnt * N_SIDE_TOKENS);
+            r_mask_s = rest;
+            let (cf, rest) = r_cat_f.split_at_mut(cnt * F_CAT_LEN);
+            r_cat_f = rest;
+            let (nf, rest) = r_num_f.split_at_mut(cnt * F_NUM_LEN);
+            r_num_f = rest;
+            let (mf, rest) = r_mask_f.split_at_mut(cnt * N_FIELD_TOKENS);
+            r_mask_f = rest;
+            chunks.push(ObsChunk {
+                cat_p: cp,
+                num_p: np,
+                mask_p: mp,
+                cat_m: cm,
+                num_m: nm,
+                mask_m: mm,
+                cat_s: cs,
+                num_s: ns,
+                mask_s: ms,
+                cat_f: cf,
+                num_f: nf,
+                mask_f: mf,
+            });
+        }
+        pool.run_parts(
+            chunks,
+            |start, envs, _out, _config, part| {
+                let k = bounds
+                    .iter()
+                    .position(|&(s, _)| s == start)
+                    .ok_or_else(|| format!("unknown shard start {start}"))?;
+                let (lo, hi) = ranges[k];
+                for (local, row) in (lo..hi).enumerate() {
+                    let (_out_pos, b, side) = order[row];
+                    let env = &envs[b - start];
+                    if env.is_poisoned() {
+                        return Err(format!("battle {b} has failed"));
+                    }
+                    encode_into(env.battle.state(), side, part.view_at(local));
+                }
+                Ok(())
+            },
+            |_| {},
+        )
+    });
+    res.map_err(PyRuntimeError::new_err)?;
+    if sorted_input {
+        big.to_dict(py, Some(n_pairs))
+    } else {
+        let mut out = ObsArrays::new_batch(n_pairs);
+        for (row, &(out_pos, _b, _side)) in order.iter().enumerate() {
+            out.copy_slice(out_pos, &big, row);
+        }
+        out.to_dict(py, Some(n_pairs))
+    }
 }
