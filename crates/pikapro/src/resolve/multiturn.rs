@@ -887,8 +887,12 @@ fn record_damage(
     if source_pos == Some(target) || source.side == target.side {
         return;
     }
+    super::seen::hurt(battle, target);
+    let mechanics = battle.format.mechanics;
     let Some(m) = battle.state.at_mut(target) else { return };
-    remember_damage(m, source, source_pos, dealt);
+    let shown = super::seen::damage_shown(mechanics, m.hp, dealt, m.max_hp());
+    let looked = super::seen::looks_like(&battle.memory, source.side, source.id);
+    remember_damage(m, source, source_pos, dealt, (shown, looked));
     // `counter` / `mirrorcoat`'s `onDamagingHit`. `DamagingHit` handlers
     // sort left to right without drawing, and this one only records, so it
     // runs here rather than in that sort. (A future attack from a Pokémon
@@ -907,10 +911,24 @@ fn record_damage(
 /// `gotAttacked`'s `attackedBy` entry as `getLastDamagedBy(true)` reads it
 /// (only foes matter, and only each foe's latest entry: they leave the
 /// list together). `source` damaged `m` by `dealt` from `source_pos`.
-pub(crate) fn remember_damage(m: &mut PokemonState, source: MonRef, source_pos: Option<Position>, dealt: u16) {
+pub(crate) fn remember_damage(
+    m: &mut PokemonState,
+    source: MonRef,
+    source_pos: Option<Position>,
+    dealt: u16,
+    (shown, looked): (u16, u8),
+) {
     let entries = &mut m.record.damaged_by;
     entries.retain(|d| (d.side, d.id) != (source.side, source.id));
-    entries.push(DamagedBy { side: source.side, id: source.id, slot: source_pos, damage: dealt, this_turn: true });
+    entries.push(DamagedBy {
+        side: source.side,
+        id: source.id,
+        slot: source_pos,
+        damage: dealt,
+        shown,
+        looked,
+        this_turn: true,
+    });
 }
 
 /// The move pipeline's hook after a hit's damage to `target`.
@@ -1023,6 +1041,8 @@ fn add_future_move(battle: &mut Battle, target: Position, user: Position, move_i
     }
     // `endingTurn = turn - 1 + 2`.
     *slot = Some(FutureMove { move_id, source_side: user.side, source_id, ending_turn: turn + 1 });
+    battle.memory.future_by[target.side.index()][target.slot as usize % 2] =
+        super::seen::looks_like(&battle.memory, user.side, source_id);
     // `slotConditions[position]['futuremove']`: after the slot's older
     // conditions (Wish), which ties with it shuffle around.
     battle.state.side_mut(target.side).conditions.slots[target.slot as usize].order.push(SlotCondition::FutureMove);
@@ -1277,7 +1297,7 @@ fn future_move_end(battle: &mut Battle, pos: Position, fm: FutureMove) {
 
 /// The source of a future attack, which may have left the field: its state,
 /// its slot if it is on the field, and how the log names it.
-fn future_source(battle: &Battle, fm: FutureMove) -> (PokemonState, Option<Position>, Actor) {
+pub(super) fn future_source(battle: &Battle, fm: FutureMove) -> (PokemonState, Option<Position>, Actor) {
     let side = battle.state.side(fm.source_side);
     let index = side.position_of(fm.source_id).expect("the user is on its team");
     let source = side.team[index];
@@ -1297,7 +1317,7 @@ fn future_source(battle: &Battle, fm: FutureMove) -> (PokemonState, Option<Posit
 /// `trySpreadMoveHit([target], source, hitMove)` for a future attack: the
 /// move made from the stored data (Special, no `protect` flag, no longer
 /// ignoring type immunity) by a user that may have left the field.
-fn future_move_hit(battle: &mut Battle, target: Position, fm: FutureMove) {
+pub(super) fn future_move_hit(battle: &mut Battle, target: Position, fm: FutureMove) {
     let mut data = *battle.format.dex.move_(fm.move_id);
     let (source, source_pos, source_actor) = future_source(battle, fm);
     battle.active_move = Some((source_pos.unwrap_or(target), fm.move_id));
@@ -1396,13 +1416,17 @@ fn future_move_hit(battle: &mut Battle, target: Position, fm: FutureMove) {
     let targets: super::targeting::Targets = [target].into_iter().collect();
     let primary = super::conditions::try_primary_hit(battle, &targets, user, fm.move_id, &data, |battle, t| {
         // In half points.
-        super::moves::roll_damage(battle, damage_pos, t, fm.move_id, &data, false, false, 1).map(|d| 2 * d)
+        let d = super::moves::roll_damage(battle, damage_pos, t, fm.move_id, &data, false, false, 1);
+        super::moves::record_probe(battle, t, d, true);
+        super::probe::substitute_hit(battle, t, d.map(|d| 2 * d));
+        d.map(|d| 2 * d)
     });
     // What `gotAttacked` gets, after `faintMessages`.
     let mut attacked = None;
     if !primary.hit.is_empty() {
         let amount =
             super::moves::roll_damage(battle, damage_pos, target, fm.move_id, &data, false, false, 1).unwrap_or(0);
+        super::moves::record_probe(battle, target, Some(amount), false);
         // A Pokémon revived in its slot, not switched in yet: `spreadDamage`
         // fails (`!target.isActive`), so `runMoveEffects` did nothing and
         // logs `-fail` for the move's user (`[still]` on the last `|move|`

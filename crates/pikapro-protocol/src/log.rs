@@ -2031,6 +2031,23 @@ mod tests {
     /// A team preview rendered an event at a time reads as rendered whole:
     /// one `|clearpoke`, each Pokémon's own shininess; the next preview
     /// starts over.
+    /// `pikapro::probe::hp_range` is exactly the HP values a foe is shown the
+    /// same for.
+    #[test]
+    fn hp_range_is_what_shows_the_same() {
+        for mechanics in [Mechanics::Champions, Mechanics::ScarletViolet] {
+            for max in 1..=460u16 {
+                let shown: Vec<_> = (0..=max).map(|h| hp_shown(mechanics, h, max)).collect();
+                for hp in 0..=max {
+                    let same = |h: &u16| shown[*h as usize] == shown[hp as usize];
+                    let lo = (0..=max).find(same).unwrap();
+                    let hi = (0..=max).rev().find(same).unwrap();
+                    assert_eq!(pikapro::probe::hp_range(mechanics, hp, max), (lo, hi), "{mechanics:?} {hp}/{max}");
+                }
+            }
+        }
+    }
+
     #[test]
     fn a_preview_renders_the_same_in_pieces() {
         let format = Format::champions_vgc();

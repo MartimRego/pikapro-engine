@@ -853,8 +853,9 @@ pub(crate) fn got_attacked(
         // pipeline records it with the damage, which a knocked-out target's
         // `clearVolatile` then erased.
         if m.is_fainted() && attacker.side != target.side {
-            super::multiturn::remember_damage(m, attacker, attacker_pos, d);
+            super::multiturn::remember_damage(m, attacker, attacker_pos, d, (0, attacker.id));
         }
+        super::seen::attacked(&mut battle.memory, target.side, m.id, hits);
         m.record.times_attacked = m.record.times_attacked.saturating_add(hits);
         m.volatile_counters.times_attacked = m.volatile_counters.times_attacked.saturating_add(hits);
         if d > 0 {

@@ -623,6 +623,7 @@ fn resolve_action_parts(
         if let Some(t) = target {
             let target_loc = targeting::loc_of(user, t);
             action.kind = ActionKind::Move { slot, move_id, target_loc, gimmick };
+            super::seen::random_aim(battle, mon);
         }
     }
     // `action.originalTarget = pokemon.getAtLoc(targetLoc)`.

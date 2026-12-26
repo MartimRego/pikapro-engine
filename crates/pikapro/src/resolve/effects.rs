@@ -148,6 +148,10 @@ pub(crate) fn self_destruct(battle: &mut Battle, user: Position, data: &MoveData
 /// Number of hits (`move.multihit`). Showdown draws for ranged counts: 2-5
 /// hits from its Gen 5+ distribution, other ranges uniformly.
 pub(crate) fn hit_count(battle: &mut Battle, user: Position, data: &MoveData) -> u8 {
+    if battle.rng.is_probe() {
+        super::probe::record_hit_counts(battle, user, data);
+        return data.multihit.map_or(1, |(_, max)| max);
+    }
     const TWO_TO_FIVE: [u8; 20] = [2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 4, 4, 4, 5, 5, 5];
     let hits = match data.multihit {
         None => 1,
@@ -236,6 +240,7 @@ pub(crate) fn multi_accuracy(
         _ => {}
     }
     if battle.rng.is_probe() {
+        battle.probe.later_accuracy = (num * 10 / den).min(1000) as u16;
         return num > 0;
     }
     // `randomChance(accuracy, 100)`: `random(100) < accuracy`.

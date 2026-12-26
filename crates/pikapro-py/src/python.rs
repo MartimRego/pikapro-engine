@@ -2432,7 +2432,9 @@ fn _pikapro(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(crate::obs2::obs2_encode_batch, m)?)?;
     m.add_function(wrap_pyfunction!(crate::obs3::obs3_columns, m)?)?;
     m.add_function(wrap_pyfunction!(crate::obs3::obs3_encode_batch, m)?)?;
+    m.add_function(wrap_pyfunction!(crate::obs3::obs3_blind, m)?)?;
     m.add_function(wrap_pyfunction!(crate::obs3::probe_move, m)?)?;
+    m.add_function(wrap_pyfunction!(crate::obs3::seen_by, m)?)?;
     m.add_function(wrap_pyfunction!(crate::obs3::redraw_hidden, m)?)?;
     m.add_function(wrap_pyfunction!(to_id, m)?)?;
     m.add_function(wrap_pyfunction!(_wilson, m)?)?;

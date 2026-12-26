@@ -113,6 +113,7 @@ pub mod probe {
     pub use crate::resolve::probe::{
         Draw, Drawn, Draws, KnownDuration, Memory, MoveProbe, Prober, Queued, TargetProbe,
     };
+    pub use crate::resolve::seen::{Durations, Known, Look, Presence, Seen, Shown, hp_range};
 }
 
 pub use battle::{Battle, BattleOptions, Progress};

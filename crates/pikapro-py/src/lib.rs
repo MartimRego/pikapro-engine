@@ -27,6 +27,8 @@ pub mod volatiles;
 pub use pikapro_rl::{arrays, pool, space, teams};
 
 #[cfg(feature = "python")]
+mod blind;
+#[cfg(feature = "python")]
 mod obs2;
 #[cfg(feature = "python")]
 mod obs2_layout;

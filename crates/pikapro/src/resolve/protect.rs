@@ -83,6 +83,10 @@ pub(crate) fn stall_move(battle: &mut Battle, pos: Position) -> bool {
         return true;
     }
     let denominator = 3u32.pow(mon.protect_counter.min(6) as u32);
+    if battle.rng.is_probe() {
+        battle.probe.one_in = denominator as u16;
+        return true;
+    }
     let success = battle.rng.chance(1, denominator);
     if !success {
         let m = battle.state.at_mut(pos).expect("checked above");

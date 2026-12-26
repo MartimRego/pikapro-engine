@@ -98,7 +98,11 @@ pub(crate) fn secondaries(battle: &mut Battle, targets: &Targets, user: Position
                 continue;
             }
             let roll = battle.rng.random(100);
-            if roll < chance(battle, user, secondary, own) {
+            let chance = chance(battle, user, secondary, own);
+            if secondary.volatile_status == Some("flinch") {
+                super::seen::may_flinch(battle, t, chance);
+            }
+            if roll < chance {
                 secondary_hit(battle, t, user, secondary);
             }
         }

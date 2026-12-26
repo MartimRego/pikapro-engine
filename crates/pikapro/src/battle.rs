@@ -157,6 +157,9 @@ pub struct Battle {
     /// have been seen, how hidden durations were drawn). Mechanics never
     /// read it.
     pub(crate) memory: resolve::probe::Memory,
+    /// Both teams as the battle started, those left at home too; `None`
+    /// before.
+    pub(crate) roster: Option<std::sync::Arc<resolve::seen::Roster>>,
     /// What a probed move did (`resolve::probe`; written only while the
     /// RNG is a probe's).
     pub(crate) probe: resolve::probe::ProbeRecord,
@@ -218,6 +221,7 @@ impl Battle {
             fresh_speeds: 0,
             legal: [LegalActions::default(); 2],
             memory: resolve::probe::Memory::default(),
+            roster: None,
             probe: resolve::probe::ProbeRecord::default(),
             format,
         };
@@ -480,6 +484,7 @@ impl Battle {
             fresh_speeds,
             legal,
             memory,
+            roster,
             probe,
         } = self;
         Battle {
@@ -508,6 +513,7 @@ impl Battle {
             fresh_speeds: *fresh_speeds,
             legal: *legal,
             memory: *memory,
+            roster: roster.clone(),
             probe: *probe,
         }
     }
@@ -522,7 +528,70 @@ impl Battle {
     /// A copy without a log and with fixed dice, for probes
     /// ([`crate::probe::Prober`]).
     pub(crate) fn quiet_copy(&self) -> Battle {
-        Battle { format: self.format.clone(), rng: BattleRng::probe(0), log: EventLog::new(false), ..*self }
+        Battle {
+            format: self.format.clone(),
+            rng: BattleRng::probe(0),
+            log: EventLog::new(false),
+            roster: None,
+            ..*self
+        }
+    }
+
+    /// Becomes `other`, both being quiet copies of one battle, except for the
+    /// dice.
+    pub(crate) fn reload(&mut self, other: &Battle) {
+        let Battle {
+            format: _,
+            state,
+            rng: _,
+            seed,
+            requests,
+            pending,
+            log: _,
+            result,
+            faint_queue,
+            queue,
+            mid_turn,
+            active_move,
+            order,
+            move_state,
+            event_filter,
+            prefixed_filter,
+            masks_cache,
+            masks_cached,
+            conditions_version,
+            masks_memo,
+            handler_sorts,
+            handler_calls,
+            fresh_speeds,
+            legal,
+            memory,
+            roster: _,
+            probe,
+        } = other;
+        self.state = *state;
+        self.seed = *seed;
+        self.requests = *requests;
+        self.pending = *pending;
+        self.result = *result;
+        self.faint_queue = *faint_queue;
+        self.queue = *queue;
+        self.mid_turn = *mid_turn;
+        self.active_move = *active_move;
+        self.order = *order;
+        self.move_state = *move_state;
+        self.event_filter = *event_filter;
+        self.prefixed_filter = *prefixed_filter;
+        self.masks_cache = *masks_cache;
+        self.masks_cached = *masks_cached;
+        self.conditions_version = *conditions_version;
+        self.masks_memo = *masks_memo;
+        self.handler_sorts = *handler_sorts;
+        self.handler_calls = *handler_calls;
+        self.fresh_speeds = *fresh_speeds;
+        self.legal = *legal;
+        self.memory = *memory;
+        self.probe = *probe;
     }
 
     /// What happened earlier that the state no longer says.
@@ -583,6 +652,9 @@ impl Battle {
     /// Showdown's `attrLastMove`. `[still]` also clears the target
     /// of the last `|move|` event, as it blanks the line's target.
     pub(crate) fn attr_last_move(&mut self, attr: crate::event::MoveAttr) {
+        if attr == crate::event::MoveAttr::Still {
+            crate::resolve::seen::aim_hidden(self);
+        }
         if !self.log.is_enabled() {
             return;
         }

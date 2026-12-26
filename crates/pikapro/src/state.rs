@@ -941,6 +941,10 @@ pub struct DamagedBy {
     pub slot: Option<Position>,
     /// HP lost to the last hit.
     pub damage: u16,
+    /// The same as the foe can tell from the percentages it is shown.
+    pub shown: u16,
+    /// Whom the attacker looked like (an id: its own but under an Illusion).
+    pub looked: u8,
     /// Dealt this turn (`thisTurn`).
     pub this_turn: bool,
 }

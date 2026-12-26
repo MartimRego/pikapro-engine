@@ -169,6 +169,7 @@ fn run_move_inner(
     if !external {
         mon.last_move = Some(move_id);
         mon.last_move_target_loc = target_loc;
+        super::seen::chosen(battle, user);
     }
     power::begin_use_move(battle, user);
     let user_ref = super::queue::MonRef { side: user.side, id: battle.state.at(user).expect("user is active").id };
@@ -303,6 +304,9 @@ pub(super) fn use_move(
     target: Option<Position>,
     from: Option<MoveFrom>,
 ) -> bool {
+    if matches!(from, None | Some(MoveFrom::LockedMove)) {
+        super::seen::uses(battle, user, move_id);
+    }
     // setActiveMove replaces the global move. A previous nested call's
     // snapshot no longer applies while this new useMove is running.
     battle.order.called_move = None;
@@ -410,6 +414,7 @@ pub(super) fn use_move(
     // without one, they aren't made, and `emit`'s other work, the RNG
     // trace's flush, is done alone (`emit_without_log`).
     let from = from.or_else(|| pledges::source(battle, user).map(MoveFrom::Move));
+    super::seen::aims(battle, user, target, matches!(from, None | Some(MoveFrom::LockedMove)));
     let user_actor = battle.log.is_enabled().then(|| actor(battle, user));
     match user_actor {
         Some(user_actor) => {
@@ -435,6 +440,7 @@ pub(super) fn use_move(
         let t = actor(battle, t);
         battle.flush_rng_trace();
         battle.log.retarget_last_move(t);
+        super::seen::retargeted(battle, t.pos);
     }
     // `DeductPP`: each pressure target (Pressure) can cost extra PP.
     deduct_pressure_pp(battle, user, move_id, data, &targets, from);
@@ -860,7 +866,7 @@ fn move_hit_loop(
                         && let Some(m) = battle.state.at_mut(t)
                         && !m.is_fainted()
                     {
-                        multiturn::remember_damage(m, user_ref, Some(user), 0);
+                        multiturn::remember_damage(m, user_ref, Some(user), 0, (0, user_ref.id));
                     }
                 }
                 last_hit = last_hit.all_targets(targets);
@@ -1147,6 +1153,9 @@ fn deduct_pressure_pp(
         };
         let caller = battle.order.source_effect.or(combo).unwrap_or(move_id);
         order::deduct_extra_pp(battle, user, caller, extra);
+        if single {
+            super::seen::pressured(battle, caller, extra);
+        }
     }
 }
 
@@ -1209,7 +1218,8 @@ fn spread_move_hit(
             return None;
         }
         let d = get_damage(battle, user, t, move_id, data, spread, typeless, hit);
-        record_probe(battle, t, d.map(|h| h / 2));
+        record_probe(battle, t, d.map(|h| h / 2), true);
+        super::probe::substitute_hit(battle, t, d);
         d
     });
     let mut targets = primary.hit;
@@ -1231,7 +1241,7 @@ fn spread_move_hit(
             }
             // `spreadDamage` floors it (`clampIntRange`).
             damages[i] = get_damage(battle, user, t, move_id, data, spread, typeless, hit).map(|h| h / 2);
-            record_probe(battle, t, damages[i]);
+            record_probe(battle, t, damages[i], false);
         }
         if !immune.is_empty() {
             // `targets[i] = false` for them. With nothing else hit,
@@ -1263,6 +1273,9 @@ fn spread_move_hit(
             // Focus Sash, ...) runs in `apply_damage`.
             let dealt = apply_damage(battle, t, amount, DamageSource::Move);
             dealt_to[i] = Some(dealt);
+            if dealt == 0 && battle.rng.is_probe() {
+                super::probe::absorbed(battle, t);
+            }
             total += dealt as u32;
             effects::drain(battle, user, t, dealt, data);
             // `DamagingHit` (Counter) and `gotAttacked`.
@@ -1393,6 +1406,7 @@ fn get_damage(
     typeless: bool,
     hit: u8,
 ) -> Option<u32> {
+    battle.probe.rolls = None;
     // `damageCallback` (Counter, Metal Burst, Endeavor, ...), then fixed
     // damage.
     if let Some(halves) = multiturn::damage_callback(battle, user, move_id) {
@@ -1409,9 +1423,9 @@ fn get_damage(
 
 /// Adds a hit's damage to a probe's record (`resolve::probe`).
 #[inline]
-fn record_probe(battle: &mut Battle, target: Position, damage: Option<u32>) {
+pub(super) fn record_probe(battle: &mut Battle, target: Position, damage: Option<u32>, on_substitute: bool) {
     if battle.rng.is_probe() {
-        battle.probe.raw[target.side.index() * 2 + (target.slot as usize & 1)] += damage.unwrap_or(0);
+        super::probe::record_hit(battle, target, damage, on_substitute);
     }
 }
 
@@ -1673,7 +1687,8 @@ fn roll_damage_inner(
         None,
     );
     let crit_ratio = ratio.min(4) as usize;
-    let mut crit = power::will_crit(move_id) || (crit_ratio > 0 && battle.rng.chance(1, CRIT_MULT[crit_ratio]));
+    let mut crit = power::will_crit(move_id)
+        || (crit_ratio > 0 && (battle.rng.chance(1, CRIT_MULT[crit_ratio]) || battle.rng.probes_crit()));
     if crit {
         // `runEvent('CriticalHit', target, null, move)`: Battle Armor and
         // Shell Armor stop it.
@@ -1787,6 +1802,7 @@ fn roll_damage_inner(
         // Showdown truncates here rather than rounding.
         d = d * 3 / 2;
     }
+    let mut rolls = super::probe::Rolls { base: d, ..super::probe::Rolls::default() };
     d = d * (100 - battle.rng.random(16)) / 100;
     // STAB. Types changed by moves (Soak, Forest's Curse, Roost) count.
     // `if (type !== '???')`: neither Struggle nor a typeless Revelation
@@ -1810,6 +1826,7 @@ fn roll_damage_inner(
             }
         };
         d = modify(d, stab);
+        rolls.stab = stab;
     }
     // `target.runEffectiveness(move)`, with the `Effectiveness` event per type.
     let type_mod = if typeless { 0 } else { power::run_effectiveness(battle, target, move_id, data).clamp(-6, 6) };
@@ -1834,21 +1851,35 @@ fn roll_damage_inner(
     if burned {
         d = modify(d, 2048);
     }
+    (rolls.type_mod, rolls.burned) = (type_mod, burned);
     // `runEvent('ModifyDamage', pokemon, target, move, damage)`: the
     // attacker's (Life Orb), the defender's `onSourceModifyDamage`
     // (Multiscale, Minimize, Glaive Rush, Fly and co.), every screen on
     // either side (`onAnyModifyDamage`), ...
-    d = events::run_modify(battle, Event::ModifyDamage, pos, Some(target), effect, d, Some(data), None);
+    let keep_rolls = battle.rng.is_probe() || super::probe::behind_substitute(battle, target);
+    if keep_rolls {
+        // The handlers only chain modifiers: asked for 4096, the event
+        // answers with the modifier itself, which every roll then gets.
+        rolls.last = events::run_modify(battle, Event::ModifyDamage, pos, Some(target), effect, 4096, Some(data), None);
+        d = modify(d, rolls.last);
+    } else {
+        d = events::run_modify(battle, Event::ModifyDamage, pos, Some(target), effect, d, Some(data), None);
+    }
     // `bypassProtect` (Piercing Drill, the Champions mod's Unseen Fist): a
     // quarter of the damage through protection.
     if battle.move_state.bypass_protect & 1 << (target.side.index() * 2 + (target.slot as usize & 1)) != 0 {
         d = modify(d, 1024);
+        rolls.quarter = true;
         if let Some(ability) = battle.move_state.bypass_ability {
             let actor = actor(battle, pos);
             let note = crate::event::AbilityNote::None;
             battle.emit(BattleEvent::AbilityShow { actor, ability, note, cause: None });
         }
         battle.emit_for(target_actor, |target| BattleEvent::ZBroken { target });
+    }
+    if keep_rolls {
+        rolls.overflow = battle.format.cartridge_overflow;
+        battle.probe.rolls = Some(rolls);
     }
     // `tr(baseDamage, 16)`, which custom games skip (`Math.trunc`).
     Some(if d == 0 {

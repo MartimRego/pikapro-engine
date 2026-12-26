@@ -30,11 +30,13 @@ mod effects;
 pub(crate) mod endless;
 mod field;
 mod handlers;
+pub(crate) mod ko;
 mod moves;
 pub(crate) mod probe;
 mod protect;
 mod queue;
 mod secondaries;
+pub(crate) mod seen;
 mod status;
 mod switching;
 mod targeting;
@@ -293,6 +295,7 @@ fn run_action(battle: &mut Battle, action: Action) {
             // `singleEvent('BattleStart')` of each Pokémon's species
             // condition (Zacian and Zamazenta crowned by their items).
             items::held::battle_start(battle);
+            seen::start(battle);
             for side in SideId::BOTH {
                 // Only the picked Pokémon take part.
                 if let Some(bring) = battle.format.team_preview.picked() {
@@ -757,6 +760,7 @@ pub(crate) fn switch_in(battle: &mut Battle, incoming: MonRef, slot: usize, from
             battle.active_move = None;
             each_update(battle);
         }
+        seen::leaves(battle, pos);
         // `beingCalledBack` (Slow Start's and Illusion's `End`).
         let outgoing = &mut battle.state.side_mut(pos.side).team[slot];
         outgoing.being_called_back = true;
@@ -816,7 +820,6 @@ pub(crate) fn switch_in(battle: &mut Battle, incoming: MonRef, slot: usize, from
     // `allies` leave it out. The slot is left unfilled. The slot it
     // fainted in still holds it (`side.active[pos] = pokemon` sets only
     // the new one).
-    battle.memory.seen[incoming.side.index()] |= 1 << incoming.id;
     if side.team[slot].is_fainted() {
         side.active[slot] = None;
         stale_switch_in(battle, incoming, slot, position);
@@ -863,9 +866,13 @@ pub(crate) fn switch_in(battle: &mut Battle, incoming: MonRef, slot: usize, from
         order::copy_volatiles(mon, passed, battle.format.dex);
     }
     if copy_volatile {
-        // The confusion passed on was drawn for the outgoing Pokémon.
+        // The confusion and the binding passed on were drawn for the
+        // outgoing Pokémon.
         let draws = &mut battle.memory.draws[incoming.side.index()];
-        draws[incoming.id as usize].confusion = draws[passed_by as usize].confusion;
+        let from = draws[passed_by as usize];
+        (draws[incoming.id as usize].confusion, draws[incoming.id as usize].trapped) = (from.confusion, from.trapped);
+        let substitutes = &mut battle.memory.substitute[incoming.side.index()];
+        substitutes[incoming.id as usize] = substitutes[passed_by as usize];
     }
     status::switch_in(mon);
     conditions::switched_in(battle, pos, carried);
@@ -879,6 +886,7 @@ pub(crate) fn switch_in(battle: &mut Battle, incoming: MonRef, slot: usize, from
     items::new_item_state(battle, pos);
     // `runEvent('BeforeSwitchIn')` (Illusion).
     run_mon_event(battle, pikapro_data::Event::BeforeSwitchIn, pos);
+    seen::enters(battle, pos);
     // Illusion shows its disguise.
     let side = battle.state.side(incoming.side);
     let species = abilities::switchin::seen_species(side, &side.team[slot]);
@@ -1345,6 +1353,7 @@ fn queued_faint_messages(battle: &mut Battle, check_win_after: bool) -> bool {
         let illusion = battle.state.side(pos.side).team[pos.slot as usize].illusion.is_some();
         let actor = actor(battle, pos);
         battle.emit(BattleEvent::Faint { actor });
+        seen::leaves(battle, pos);
         // `totalFainted`, then `runEvent('Faint')` (Destiny Bond, which can
         // queue another faint), then the ability's and item's `End`.
         power::on_faint(battle, pos.side);
@@ -1444,6 +1453,7 @@ pub(crate) fn end(battle: &mut Battle, winner: Option<SideId>, reason: EndReason
 /// Showdown's `endTurn`.
 fn next_turn(battle: &mut Battle) {
     battle.state.turn += 1;
+    battle.memory.shown.iter_mut().for_each(|s| s.flinch = Default::default());
     power::end_turn(battle);
     // Each active Pokémon in turn: `runEvent('DisableMove')`, then
     // `statsRaisedThisTurn` resets and changed types are revealed (a

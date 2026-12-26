@@ -231,7 +231,11 @@ impl BattleRng {
         }
     }
 
-    /// Fixed dice for a probe with damage roll `roll` (0: highest damage).
+    /// Added to a probe's roll: critical hits.
+    pub(crate) const CRIT: u8 = 16;
+
+    /// Fixed dice for a probe with damage roll `roll` (0: highest damage);
+    /// `| CRIT`: every hit that can be a critical hit is one.
     pub(crate) fn probe(roll: u8) -> BattleRng {
         BattleRng { backend: Backend::Probe(roll), trace: None }
     }
@@ -242,19 +246,20 @@ impl BattleRng {
         matches!(self.backend, Backend::Probe(_))
     }
 
+    /// Whether this is a probe's that asks for critical hits.
+    #[inline]
+    pub(crate) fn probes_crit(&self) -> bool {
+        matches!(self.backend, Backend::Probe(roll) if roll & BattleRng::CRIT != 0)
+    }
+
     /// Uniform integer in `0..n` — Showdown's `random(n)`:
     /// `floor(next * n / 2^32)`.
     #[inline]
     pub fn random(&mut self, n: u32) -> u32 {
         if let Backend::Probe(roll) = self.backend {
-            // 16: the damage roll; 20: the 2-to-5 hits table: 3 hits, or
-            // the fewest with the lowest roll.
-            return match n {
-                16 => roll as u32,
-                20 if roll == 15 => 0,
-                20 => 10,
-                _ => n.saturating_sub(1),
-            };
+            // 16: the damage roll. The 2-to-5 hits table gives 5 hits
+            // (`effects::hit_count` notes the others' chances).
+            return if n == 16 { roll as u32 & 15 } else { n.saturating_sub(1) };
         }
         let x = ((self.raw() as u64 * n as u64) >> 32) as u32;
         self.record(n, x);

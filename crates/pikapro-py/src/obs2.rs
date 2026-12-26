@@ -18,7 +18,7 @@ use pyo3::types::{PyDict, PyList};
 
 use pikapro::state::*;
 use pikapro::{Format, Gender};
-use pikapro_data::{champions, Effectiveness, MoveFlags, MoveTarget, Stat, Type, TypeSet};
+use pikapro_data::{Effectiveness, MoveFlags, MoveTarget, Stat, Type, TypeSet, champions};
 
 use crate::obs2_layout::*;
 use crate::python::PyBattle;
@@ -41,18 +41,12 @@ static TABLES: OnceLock<ObsTables> = OnceLock::new();
 
 #[inline]
 fn b2f(b: bool) -> f32 {
-    if b {
-        1.0
-    } else {
-        0.0
-    }
+    if b { 1.0 } else { 0.0 }
 }
 
 fn tables() -> &'static ObsTables {
     TABLES.get_or_init(|| {
-        let dex = Format::by_id("championsvgc")
-            .map(|f| f.dex)
-            .unwrap_or(&champions::DEX);
+        let dex = Format::by_id("championsvgc").map(|f| f.dex).unwrap_or(&champions::DEX);
         let moves = dex
             .moves
             .iter()
@@ -62,10 +56,7 @@ fn tables() -> &'static ObsTables {
                     None => (0.0, 1.0),
                 };
                 let (min_hits, max_hits) = m.multihit.unwrap_or((0, 0));
-                let is_spread = matches!(
-                    m.target,
-                    MoveTarget::AllAdjacentFoes | MoveTarget::AllAdjacent
-                );
+                let is_spread = matches!(m.target, MoveTarget::AllAdjacentFoes | MoveTarget::AllAdjacent);
                 let frac = |f: Option<pikapro_data::Fraction>| match f {
                     Some(f) => f.numerator as f32 / f.denominator as f32,
                     None => 0.0,
@@ -85,12 +76,7 @@ fn tables() -> &'static ObsTables {
                     frac(m.drain),
                     frac(m.recoil),
                 ];
-                MoveInfo {
-                    static_vals,
-                    ty: m.ty as u8,
-                    cat: m.category as i32 + 1,
-                    target: m.target as i32 + 1,
-                }
+                MoveInfo { static_vals, ty: m.ty as u8, cat: m.category as i32 + 1, target: m.target as i32 + 1 }
             })
             .collect();
         ObsTables { moves }
@@ -109,7 +95,7 @@ const S_NUM_LEN: usize = N_SIDE_TOKENS * SNUM_COUNT;
 const F_CAT_LEN: usize = N_FIELD_TOKENS * FCAT_COUNT;
 const F_NUM_LEN: usize = N_FIELD_TOKENS * FNUM_COUNT;
 
-struct ObsArrays {
+pub(crate) struct ObsArrays {
     cat_p: Vec<i32>,
     num_p: Vec<f32>,
     mask_p: Vec<bool>,
@@ -125,7 +111,7 @@ struct ObsArrays {
 }
 
 /// One state's slice of the output arrays (single or one batch row).
-struct ObsView<'a> {
+pub(crate) struct ObsView<'a> {
     cat_p: &'a mut [i32],
     num_p: &'a mut [f32],
     mask_p: &'a mut [bool],
@@ -158,7 +144,7 @@ struct ObsChunk<'a> {
 }
 
 impl<'a> ObsChunk<'a> {
-    fn view_at(&mut self, i: usize) -> ObsView<'_> {
+    pub(crate) fn view_at(&mut self, i: usize) -> ObsView<'_> {
         ObsView {
             cat_p: &mut self.cat_p[i * P_CAT_LEN..(i + 1) * P_CAT_LEN],
             num_p: &mut self.num_p[i * P_NUM_LEN..(i + 1) * P_NUM_LEN],
@@ -177,7 +163,7 @@ impl<'a> ObsChunk<'a> {
 }
 
 impl ObsArrays {
-    fn view_at(&mut self, i: usize) -> ObsView<'_> {
+    pub(crate) fn view_at(&mut self, i: usize) -> ObsView<'_> {
         ObsView {
             cat_p: &mut self.cat_p[i * P_CAT_LEN..(i + 1) * P_CAT_LEN],
             num_p: &mut self.num_p[i * P_NUM_LEN..(i + 1) * P_NUM_LEN],
@@ -211,7 +197,41 @@ impl ObsArrays {
         }
     }
 
-    fn new_batch(n: usize) -> Self {
+    /// One view per row.
+    pub(crate) fn rows(&mut self) -> Vec<ObsView<'_>> {
+        let n = self.mask_f.len() / N_FIELD_TOKENS;
+        let mut cat_p = self.cat_p.chunks_mut(P_CAT_LEN);
+        let mut num_p = self.num_p.chunks_mut(P_NUM_LEN);
+        let mut mask_p = self.mask_p.chunks_mut(N_POKEMON_TOKENS);
+        let mut cat_m = self.cat_m.chunks_mut(M_CAT_LEN);
+        let mut num_m = self.num_m.chunks_mut(M_NUM_LEN);
+        let mut mask_m = self.mask_m.chunks_mut(N_MOVE_TOKENS);
+        let mut cat_s = self.cat_s.chunks_mut(S_CAT_LEN);
+        let mut num_s = self.num_s.chunks_mut(S_NUM_LEN);
+        let mut mask_s = self.mask_s.chunks_mut(N_SIDE_TOKENS);
+        let mut cat_f = self.cat_f.chunks_mut(F_CAT_LEN);
+        let mut num_f = self.num_f.chunks_mut(F_NUM_LEN);
+        let mut mask_f = self.mask_f.chunks_mut(N_FIELD_TOKENS);
+        const ROW: &str = "every array has the same rows";
+        (0..n)
+            .map(|_| ObsView {
+                cat_p: cat_p.next().expect(ROW),
+                num_p: num_p.next().expect(ROW),
+                mask_p: mask_p.next().expect(ROW),
+                cat_m: cat_m.next().expect(ROW),
+                num_m: num_m.next().expect(ROW),
+                mask_m: mask_m.next().expect(ROW),
+                cat_s: cat_s.next().expect(ROW),
+                num_s: num_s.next().expect(ROW),
+                mask_s: mask_s.next().expect(ROW),
+                cat_f: cat_f.next().expect(ROW),
+                num_f: num_f.next().expect(ROW),
+                mask_f: mask_f.next().expect(ROW),
+            })
+            .collect()
+    }
+
+    pub(crate) fn new_batch(n: usize) -> Self {
         ObsArrays {
             cat_p: vec![0; n * P_CAT_LEN],
             num_p: vec![0.0; n * P_NUM_LEN],
@@ -228,23 +248,15 @@ impl ObsArrays {
         }
     }
 
-    fn zero(&mut self) {
-        self.cat_p.fill(0);
-        self.num_p.fill(0.0);
-        self.mask_p.fill(false);
-        self.cat_m.fill(0);
-        self.num_m.fill(0.0);
-        self.mask_m.fill(false);
-        self.cat_s.fill(0);
-        self.num_s.fill(0.0);
-        self.mask_s.fill(false);
-        self.cat_f.fill(0);
-        self.num_f.fill(0.0);
-        self.mask_f.fill(false);
-    }
-
-    fn copy_from(&mut self, i: usize, src: &ObsArrays) {
-        self.copy_slice(i, src, 0);
+    /// All of it, to compare.
+    pub(crate) fn bits(&self) -> Vec<u32> {
+        let nums = [&self.num_p, &self.num_m, &self.num_s, &self.num_f];
+        let cats = [&self.cat_p, &self.cat_m, &self.cat_s, &self.cat_f];
+        let masks = [&self.mask_p, &self.mask_m, &self.mask_s, &self.mask_f];
+        let mut v: Vec<u32> = nums.into_iter().flatten().map(|x| x.to_bits()).collect();
+        v.extend(cats.into_iter().flatten().map(|&x| x as u32));
+        v.extend(masks.into_iter().flatten().map(|&x| x as u32));
+        v
     }
 
     /// Copies element `src_i` of a batch `src` into element `dst_i` of this
@@ -270,9 +282,7 @@ impl ObsArrays {
         cp!(mask_f, N_FIELD_TOKENS);
     }
 
-    fn to_dict<'py>(mut self, py: Python<'py>, batch: Option<usize>)
-        -> PyResult<Bound<'py, PyDict>>
-    {
+    pub(crate) fn to_dict<'py>(mut self, py: Python<'py>, batch: Option<usize>) -> PyResult<Bound<'py, PyDict>> {
         let d = PyDict::new(py);
         macro_rules! put {
             ($name:literal, $field:ident, $shape:expr) => {
@@ -340,10 +350,7 @@ fn type_id(t: Type) -> i32 {
 
 #[inline]
 fn type_pair(ts: TypeSet) -> (i32, i32) {
-    (
-        type_id(ts.primary),
-        ts.secondary.map_or(0, type_id),
-    )
+    (type_id(ts.primary), ts.secondary.map_or(0, type_id))
 }
 
 #[inline]
@@ -459,21 +466,14 @@ fn eff_log2(att: Type, defs: &[u8]) -> f32 {
 // ---------------------------------------------------------------------------
 // Encoder.
 
-fn encode_into(state: &BattleState, side: usize, out: ObsView<'_>) {
-    let ObsView {
-        cat_p,
-        num_p,
-        mask_p,
-        cat_m,
-        num_m,
-        mask_m,
-        cat_s,
-        num_s,
-        mask_s,
-        cat_f,
-        num_f,
-        mask_f,
-    } = out;
+/// `targets`: fill in the target columns this encoder has always left at 0
+/// (see `last_move_target` below), for nets not trained without them.
+pub(crate) fn encode_into(state: &BattleState, side: usize, out: ObsView<'_>, targets: bool) {
+    let target_id = |t: Option<MoveTarget>| match t {
+        Some(t) if targets => t as i32 + 1,
+        _ => 0,
+    };
+    let ObsView { cat_p, num_p, mask_p, cat_m, num_m, mask_m, cat_s, num_s, mask_s, cat_f, num_f, mask_f } = out;
     mask_s[0] = true;
     mask_s[1] = true;
     mask_f[0] = true;
@@ -541,42 +541,13 @@ fn encode_into(state: &BattleState, side: usize, out: ObsView<'_>) {
         PNUM_OPP_ORDER_ACCURACY,
         PNUM_OPP_ORDER_EVASION,
     ];
-    let mhk_cols = [
-        PNUM_MHK_ATK,
-        PNUM_MHK_DEF,
-        PNUM_MHK_SPA,
-        PNUM_MHK_SPD,
-        PNUM_MHK_SPE,
-        PNUM_MHK_ACCURACY,
-        PNUM_MHK_EVASION,
-    ];
-    let wh_cols = [
-        PNUM_WH_ATK,
-        PNUM_WH_DEF,
-        PNUM_WH_SPA,
-        PNUM_WH_SPD,
-        PNUM_WH_SPE,
-        PNUM_WH_ACCURACY,
-        PNUM_WH_EVASION,
-    ];
+    let mhk_cols =
+        [PNUM_MHK_ATK, PNUM_MHK_DEF, PNUM_MHK_SPA, PNUM_MHK_SPD, PNUM_MHK_SPE, PNUM_MHK_ACCURACY, PNUM_MHK_EVASION];
+    let wh_cols = [PNUM_WH_ATK, PNUM_WH_DEF, PNUM_WH_SPA, PNUM_WH_SPD, PNUM_WH_SPE, PNUM_WH_ACCURACY, PNUM_WH_EVASION];
     let _ = mhk_cols;
     let _ = wh_cols;
-    let ev_cols = [
-        PNUM_EV_HP,
-        PNUM_EV_ATK,
-        PNUM_EV_DEF,
-        PNUM_EV_SPA,
-        PNUM_EV_SPD,
-        PNUM_EV_SPE,
-    ];
-    let iv_cols = [
-        PNUM_IV_HP,
-        PNUM_IV_ATK,
-        PNUM_IV_DEF,
-        PNUM_IV_SPA,
-        PNUM_IV_SPD,
-        PNUM_IV_SPE,
-    ];
+    let ev_cols = [PNUM_EV_HP, PNUM_EV_ATK, PNUM_EV_DEF, PNUM_EV_SPA, PNUM_EV_SPD, PNUM_EV_SPE];
+    let iv_cols = [PNUM_IV_HP, PNUM_IV_ATK, PNUM_IV_DEF, PNUM_IV_SPA, PNUM_IV_SPD, PNUM_IV_SPE];
     let set_stat_cols = [
         PNUM_SET_STAT_HP,
         PNUM_SET_STAT_ATK,
@@ -682,9 +653,7 @@ fn encode_into(state: &BattleState, side: usize, out: ObsView<'_>) {
             // Python's `_MOVE_TARGET_ID` keys are Showdown's lowercase target
             // codes while the state's MoveTarget strings are Rust Debug variant
             // names (capitalised), so that lookup always yields 0. Mirror it.
-            if let Some(_lmt) = mon.last_move_target {
-                c[PCAT_LAST_MOVE_TARGET] = 0;
-            }
+            c[PCAT_LAST_MOVE_TARGET] = target_id(mon.last_move_target);
             if let Some((lm_id, lm_ty)) = vc.last_move_used {
                 c[PCAT_LAST_MOVE_USED_MOVE] = move_id(lm_id);
                 c[PCAT_LAST_MOVE_USED_TYPE] = type_id(lm_ty);
@@ -725,9 +694,7 @@ fn encode_into(state: &BattleState, side: usize, out: ObsView<'_>) {
             let mimic_on = has(Volatiles::MIMIC);
             if mimic_on {
                 c[PCAT_MIMIC_MOVE_ID] = move_id(vc.mimic_original.id);
-                if vc.mimic_original.target.is_some() {
-                    c[PCAT_MIMIC_TARGET] = 0;
-                }
+                c[PCAT_MIMIC_TARGET] = target_id(vc.mimic_original.target);
             }
 
             match mon.switch_flag {
@@ -757,9 +724,7 @@ fn encode_into(state: &BattleState, side: usize, out: ObsView<'_>) {
                 for mi in 0..4 {
                     if let Some(tm) = tr.moves.get(mi) {
                         c[PCAT_TRANSFORM_MOVE0_ID + mi] = move_id(tm.id);
-                        if tm.target.is_some() {
-                            c[PCAT_TRANSFORM_MOVE0_TARGET + mi] = 0;
-                        }
+                        c[PCAT_TRANSFORM_MOVE0_TARGET + mi] = target_id(tm.target);
                     }
                 }
             }
@@ -770,13 +735,7 @@ fn encode_into(state: &BattleState, side: usize, out: ObsView<'_>) {
             let hp = mon.hp as f32;
             n[PNUM_HP_FRAC] = if max_hp > 0.0 { hp / max_hp } else { 0.0 };
             n[PNUM_MAX_HP] = max_hp / 512.0;
-            let stat_cols = [
-                PNUM_STAT_ATK,
-                PNUM_STAT_DEF,
-                PNUM_STAT_SPA,
-                PNUM_STAT_SPD,
-                PNUM_STAT_SPE,
-            ];
+            let stat_cols = [PNUM_STAT_ATK, PNUM_STAT_DEF, PNUM_STAT_SPA, PNUM_STAT_SPD, PNUM_STAT_SPE];
             for (k, col) in stat_cols.iter().enumerate() {
                 n[*col] = stats[Stat::ALL[k + 1]] as f32 / 255.0;
             }
@@ -803,9 +762,7 @@ fn encode_into(state: &BattleState, side: usize, out: ObsView<'_>) {
                 }
             }
             let bo = &mon.boosts;
-            let boost_vals = [
-                bo.atk, bo.def, bo.spa, bo.spd, bo.spe, bo.accuracy, bo.evasion,
-            ];
+            let boost_vals = [bo.atk, bo.def, bo.spa, bo.spd, bo.spe, bo.accuracy, bo.evasion];
             for (k, col) in boosts.iter().enumerate() {
                 n[*col] = boost_vals[k] as f32 / 6.0;
             }
@@ -960,12 +917,7 @@ fn encode_into(state: &BattleState, side: usize, out: ObsView<'_>) {
 
             if mimic_on {
                 for i in 0..4usize {
-                    let col = [
-                        PNUM_MIMIC_SLOT0,
-                        PNUM_MIMIC_SLOT1,
-                        PNUM_MIMIC_SLOT2,
-                        PNUM_MIMIC_SLOT3,
-                    ][i];
+                    let col = [PNUM_MIMIC_SLOT0, PNUM_MIMIC_SLOT1, PNUM_MIMIC_SLOT2, PNUM_MIMIC_SLOT3][i];
                     n[col] = b2f(vc.mimic_slot as usize == i);
                 }
                 let mo = &vc.mimic_original;
@@ -988,66 +940,67 @@ fn encode_into(state: &BattleState, side: usize, out: ObsView<'_>) {
                 let (s, id) = vc.partially_trapped_by;
                 set_ref_pair(
                     n,
-                    [PNUM_PARTIALLY_TRAPPED_BY_OWN, PNUM_PARTIALLY_TRAPPED_BY_FOE,
-                     PNUM_PARTIALLY_TRAPPED_BY_ID],
-                    s, id, own_side,
+                    [PNUM_PARTIALLY_TRAPPED_BY_OWN, PNUM_PARTIALLY_TRAPPED_BY_FOE, PNUM_PARTIALLY_TRAPPED_BY_ID],
+                    s,
+                    id,
+                    own_side,
                 );
             }
             if has(Volatiles::TRAPPED) {
                 let (s, id) = vc.trapped_by;
-                set_ref_pair(
-                    n,
-                    [PNUM_TRAPPED_BY_OWN, PNUM_TRAPPED_BY_FOE, PNUM_TRAPPED_BY_ID],
-                    s, id, own_side,
-                );
+                set_ref_pair(n, [PNUM_TRAPPED_BY_OWN, PNUM_TRAPPED_BY_FOE, PNUM_TRAPPED_BY_ID], s, id, own_side);
             }
             if has(Volatiles::ATTRACT) {
                 let (s, id) = vc.attract_by;
-                set_ref_pair(
-                    n,
-                    [PNUM_ATTRACT_BY_OWN, PNUM_ATTRACT_BY_FOE, PNUM_ATTRACT_BY_ID],
-                    s, id, own_side,
-                );
+                set_ref_pair(n, [PNUM_ATTRACT_BY_OWN, PNUM_ATTRACT_BY_FOE, PNUM_ATTRACT_BY_ID], s, id, own_side);
             }
             if has(Volatiles::SYRUP_BOMB) {
                 let (s, id) = vc.syrup_bomb_by;
                 set_ref_pair(
                     n,
                     [PNUM_SYRUP_BOMB_BY_OWN, PNUM_SYRUP_BOMB_BY_FOE, PNUM_SYRUP_BOMB_BY_ID],
-                    s, id, own_side,
+                    s,
+                    id,
+                    own_side,
                 );
             }
             if has(Volatiles::OCTOLOCK) {
                 let (s, id) = vc.octolock_by;
-                set_ref_pair(
-                    n,
-                    [PNUM_OCTOLOCK_BY_OWN, PNUM_OCTOLOCK_BY_FOE, PNUM_OCTOLOCK_BY_ID],
-                    s, id, own_side,
-                );
+                set_ref_pair(n, [PNUM_OCTOLOCK_BY_OWN, PNUM_OCTOLOCK_BY_FOE, PNUM_OCTOLOCK_BY_ID], s, id, own_side);
             }
             if has(Volatiles::LEECH_SEED) {
                 set_position(
                     n,
-                    [PNUM_LEECH_SEED_SLOT_OWN, PNUM_LEECH_SEED_SLOT_FOE,
-                     PNUM_LEECH_SEED_SLOT_SLOT0, PNUM_LEECH_SEED_SLOT_SLOT1],
-                    vc.leech_seed_slot, own_side,
+                    [
+                        PNUM_LEECH_SEED_SLOT_OWN,
+                        PNUM_LEECH_SEED_SLOT_FOE,
+                        PNUM_LEECH_SEED_SLOT_SLOT0,
+                        PNUM_LEECH_SEED_SLOT_SLOT1,
+                    ],
+                    vc.leech_seed_slot,
+                    own_side,
                 );
             }
             if has(Volatiles::YAWN) {
                 set_position(
                     n,
-                    [PNUM_YAWN_SOURCE_OWN, PNUM_YAWN_SOURCE_FOE,
-                     PNUM_YAWN_SOURCE_SLOT0, PNUM_YAWN_SOURCE_SLOT1],
-                    vc.yawn_source, own_side,
+                    [PNUM_YAWN_SOURCE_OWN, PNUM_YAWN_SOURCE_FOE, PNUM_YAWN_SOURCE_SLOT0, PNUM_YAWN_SOURCE_SLOT1],
+                    vc.yawn_source,
+                    own_side,
                 );
             }
             if has(Volatiles::COUNTER) {
                 if let Some(pos) = vc.counter_slot {
                     set_position(
                         n,
-                        [PNUM_COUNTER_SLOT_OWN, PNUM_COUNTER_SLOT_FOE,
-                         PNUM_COUNTER_SLOT_SLOT0, PNUM_COUNTER_SLOT_SLOT1],
-                        pos, own_side,
+                        [
+                            PNUM_COUNTER_SLOT_OWN,
+                            PNUM_COUNTER_SLOT_FOE,
+                            PNUM_COUNTER_SLOT_SLOT0,
+                            PNUM_COUNTER_SLOT_SLOT1,
+                        ],
+                        pos,
+                        own_side,
                     );
                 }
             }
@@ -1055,27 +1008,29 @@ fn encode_into(state: &BattleState, side: usize, out: ObsView<'_>) {
                 if let Some(pos) = vc.mirror_coat_slot {
                     set_position(
                         n,
-                        [PNUM_MIRROR_COAT_SLOT_OWN, PNUM_MIRROR_COAT_SLOT_FOE,
-                         PNUM_MIRROR_COAT_SLOT_SLOT0, PNUM_MIRROR_COAT_SLOT_SLOT1],
-                        pos, own_side,
+                        [
+                            PNUM_MIRROR_COAT_SLOT_OWN,
+                            PNUM_MIRROR_COAT_SLOT_FOE,
+                            PNUM_MIRROR_COAT_SLOT_SLOT0,
+                            PNUM_MIRROR_COAT_SLOT_SLOT1,
+                        ],
+                        pos,
+                        own_side,
                     );
                 }
             }
             if has(Volatiles::LOCK_ON) {
                 if let Some((s, id)) = vc.lock_on {
-                    set_ref_pair(
-                        n,
-                        [PNUM_LOCK_ON_OWN, PNUM_LOCK_ON_FOE, PNUM_LOCK_ON_ID],
-                        s, id, own_side,
-                    );
+                    set_ref_pair(n, [PNUM_LOCK_ON_OWN, PNUM_LOCK_ON_FOE, PNUM_LOCK_ON_ID], s, id, own_side);
                 }
             }
             if let Some((s, id)) = vc.destiny_bond_ko_by {
                 set_ref_pair(
                     n,
-                    [PNUM_DESTINY_BOND_KO_BY_OWN, PNUM_DESTINY_BOND_KO_BY_FOE,
-                     PNUM_DESTINY_BOND_KO_BY_ID],
-                    s, id, own_side,
+                    [PNUM_DESTINY_BOND_KO_BY_OWN, PNUM_DESTINY_BOND_KO_BY_FOE, PNUM_DESTINY_BOND_KO_BY_ID],
+                    s,
+                    id,
+                    own_side,
                 );
             }
 
@@ -1094,14 +1049,30 @@ fn encode_into(state: &BattleState, side: usize, out: ObsView<'_>) {
                     n[*col] = tstats[Stat::ALL[k + 1]] as f32 / 255.0;
                 }
                 let tm_bases = [
-                    (PNUM_TRANSFORM_MOVE0_PP_FRAC, PNUM_TRANSFORM_MOVE0_PP_SCALED,
-                     PNUM_TRANSFORM_MOVE0_MAX_PP_SCALED, PNUM_TRANSFORM_MOVE0_DISABLED),
-                    (PNUM_TRANSFORM_MOVE1_PP_FRAC, PNUM_TRANSFORM_MOVE1_PP_SCALED,
-                     PNUM_TRANSFORM_MOVE1_MAX_PP_SCALED, PNUM_TRANSFORM_MOVE1_DISABLED),
-                    (PNUM_TRANSFORM_MOVE2_PP_FRAC, PNUM_TRANSFORM_MOVE2_PP_SCALED,
-                     PNUM_TRANSFORM_MOVE2_MAX_PP_SCALED, PNUM_TRANSFORM_MOVE2_DISABLED),
-                    (PNUM_TRANSFORM_MOVE3_PP_FRAC, PNUM_TRANSFORM_MOVE3_PP_SCALED,
-                     PNUM_TRANSFORM_MOVE3_MAX_PP_SCALED, PNUM_TRANSFORM_MOVE3_DISABLED),
+                    (
+                        PNUM_TRANSFORM_MOVE0_PP_FRAC,
+                        PNUM_TRANSFORM_MOVE0_PP_SCALED,
+                        PNUM_TRANSFORM_MOVE0_MAX_PP_SCALED,
+                        PNUM_TRANSFORM_MOVE0_DISABLED,
+                    ),
+                    (
+                        PNUM_TRANSFORM_MOVE1_PP_FRAC,
+                        PNUM_TRANSFORM_MOVE1_PP_SCALED,
+                        PNUM_TRANSFORM_MOVE1_MAX_PP_SCALED,
+                        PNUM_TRANSFORM_MOVE1_DISABLED,
+                    ),
+                    (
+                        PNUM_TRANSFORM_MOVE2_PP_FRAC,
+                        PNUM_TRANSFORM_MOVE2_PP_SCALED,
+                        PNUM_TRANSFORM_MOVE2_MAX_PP_SCALED,
+                        PNUM_TRANSFORM_MOVE2_DISABLED,
+                    ),
+                    (
+                        PNUM_TRANSFORM_MOVE3_PP_FRAC,
+                        PNUM_TRANSFORM_MOVE3_PP_SCALED,
+                        PNUM_TRANSFORM_MOVE3_MAX_PP_SCALED,
+                        PNUM_TRANSFORM_MOVE3_DISABLED,
+                    ),
                 ];
                 for mi in 0..4 {
                     if let Some(tm) = tr.moves.get(mi) {
@@ -1191,7 +1162,7 @@ fn encode_into(state: &BattleState, side: usize, out: ObsView<'_>) {
                 cm[MCAT_TARGET] = info.target;
                 // Python maps the slot's MoveTarget via lowercase codes; the
                 // state string is capitalised, so it always encodes 0.
-                cm[MCAT_SLOT_TARGET] = 0;
+                cm[MCAT_SLOT_TARGET] = target_id(mtok.target);
                 let s0 = MNUM_BASE_POWER;
                 nm[s0..s0 + 13].copy_from_slice(&info.static_vals);
                 let max_pp = mtok.max_pp as f32;
@@ -1202,16 +1173,8 @@ fn encode_into(state: &BattleState, side: usize, out: ObsView<'_>) {
                 nm[MNUM_DISABLED] = b2f(mtok.disabled);
                 nm[MNUM_OWNER_ROW] = prow as f32 / 11.0;
                 let att_ty = Type::ALL.get(info.ty as usize).copied().unwrap_or(Type::Normal);
-                let eff0 = if info.ty < 18 {
-                    eff_log2(att_ty, &opp_types[0])
-                } else {
-                    0.0
-                };
-                let eff1 = if info.ty < 18 {
-                    eff_log2(att_ty, &opp_types[1])
-                } else {
-                    0.0
-                };
+                let eff0 = if info.ty < 18 { eff_log2(att_ty, &opp_types[0]) } else { 0.0 };
+                let eff1 = if info.ty < 18 { eff_log2(att_ty, &opp_types[1]) } else { 0.0 };
                 nm[MNUM_EFF_LOG2_VS_FOE0] = eff0;
                 nm[MNUM_EFF_LOG2_VS_FOE1] = eff1;
                 nm[MNUM_STAB] = b2f(owner_present[info.ty as usize]);
@@ -1458,7 +1421,7 @@ pub(crate) fn obs2_encode<'py>(
         return Err(PyValueError::new_err("side must be 0 or 1"));
     }
     let mut out = ObsArrays::new();
-    encode_into(battle.game.battle.state(), side, out.view_at(0));
+    encode_into(battle.game.battle.state(), side, out.view_at(0), false);
     out.to_dict(py, None)
 }
 
@@ -1471,9 +1434,7 @@ pub(crate) fn obs2_encode_batch<'py>(
     let n = battles.len();
     let side_vec: Vec<usize> = sides.extract()?;
     if side_vec.len() != n {
-        return Err(PyValueError::new_err(
-            "battles and sides must have the same length",
-        ));
+        return Err(PyValueError::new_err("battles and sides must have the same length"));
     }
     let mut big = ObsArrays::new_batch(n);
     for i in 0..n {
@@ -1483,7 +1444,7 @@ pub(crate) fn obs2_encode_batch<'py>(
         if side > 1 {
             return Err(PyValueError::new_err("side must be 0 or 1"));
         }
-        encode_into(b.game.battle.state(), side, big.view_at(i));
+        encode_into(b.game.battle.state(), side, big.view_at(i), false);
     }
     big.to_dict(py, Some(n))
 }
@@ -1541,20 +1502,8 @@ pub(crate) fn obs2_encode_pool<'py>(
     debug_assert_eq!(pos, n_pairs);
     let mut big = ObsArrays::new_batch(n_pairs);
     let res = py.detach(|| {
-        let ObsArrays {
-            cat_p,
-            num_p,
-            mask_p,
-            cat_m,
-            num_m,
-            mask_m,
-            cat_s,
-            num_s,
-            mask_s,
-            cat_f,
-            num_f,
-            mask_f,
-        } = &mut big;
+        let ObsArrays { cat_p, num_p, mask_p, cat_m, num_m, mask_m, cat_s, num_s, mask_s, cat_f, num_f, mask_f } =
+            &mut big;
         let mut r_cat_p: &mut [i32] = cat_p.as_mut_slice();
         let mut r_num_p: &mut [f32] = num_p.as_mut_slice();
         let mut r_mask_p: &mut [bool] = mask_p.as_mut_slice();
@@ -1622,7 +1571,7 @@ pub(crate) fn obs2_encode_pool<'py>(
                     if env.is_poisoned() {
                         return Err(format!("battle {b} has failed"));
                     }
-                    encode_into(env.battle.state(), side, part.view_at(local));
+                    encode_into(env.battle.state(), side, part.view_at(local), false);
                 }
                 Ok(())
             },

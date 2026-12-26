@@ -89,6 +89,8 @@ pub(crate) fn add_slot_condition(battle: &mut Battle, target: Position, id: &'st
             wisher: user.species,
             wisher_id: user.id,
         };
+        battle.memory.wish_by[target.side.index()][target.slot as usize % 2] =
+            super::seen::looks_like(&battle.memory, source.side, user.id);
     }
     slots.order.push(condition);
     battle.conditions_changed();

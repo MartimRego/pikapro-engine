@@ -377,6 +377,10 @@ pub(super) fn run(battle: &mut Battle, ev: &mut EventCtx<'_>, holder: Position, 
         // any damage, to survive a move's hit at 1 HP.
         (i::FOCUS_BAND, Event::Damage, On) => {
             let hp = mon(battle, holder)?.hp as i32;
+            if battle.rng.is_probe() {
+                battle.probe.may_hold |= 1 << (holder.side.index() * 2 + holder.slot as usize);
+                return None;
+            }
             if battle.rng.chance(1, 10) && ev.value() >= hp && ev.effect.is_move() {
                 let actor = actor(battle, holder);
                 let effect = EffectName::Item(item);

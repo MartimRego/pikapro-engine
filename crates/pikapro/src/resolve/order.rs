@@ -623,6 +623,11 @@ pub(crate) fn handles(move_id: MoveId) -> bool {
     )
 }
 
+/// Whether Copycat copies `last` (for probes).
+pub(crate) fn copycat_can_call(battle: &Battle, last: MoveId) -> bool {
+    !battle.format.dex.move_(last).flags.contains(MoveFlags::FAIL_COPYCAT)
+}
+
 /// The move's `onTry` (`singleEvent('Try')` in `trySpreadMoveHit`). False
 /// fails the move (`-fail`).
 pub(crate) fn on_try(battle: &mut Battle, user: Position, target: Position, move_id: MoveId) -> bool {
@@ -706,6 +711,10 @@ fn ally_switch_prepare_hit(battle: &mut Battle, user: Position) -> bool {
     }
     // `onRestart`.
     let counter = mon.volatile_counters.ally_switch_counter.max(1);
+    if battle.rng.is_probe() {
+        battle.probe.one_in = counter;
+        return true;
+    }
     if !battle.rng.chance(1, counter as u32) {
         battle.state.at_mut(user).expect("checked above").volatiles.clear(Volatiles::ALLY_SWITCH);
         return false;
@@ -1226,6 +1235,7 @@ pub(crate) fn hit_targets(battle: &mut Battle, user: Position, move_id: MoveId, 
         let t = actor(battle, hit_targets[0]);
         battle.flush_rng_trace();
         battle.log.retarget_last_move(t);
+        super::seen::retargeted(battle, t.pos);
     } else if hit > 1 && smart_target_move(move_id) {
         // `addMove('-anim', pokemon, move.name, target)`.
         super::multiturn::anim(battle, user, move_id, hit_targets[0]);

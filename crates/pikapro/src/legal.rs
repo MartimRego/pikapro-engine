@@ -686,7 +686,7 @@ const fn target_bits_of(slot: u8, kind: MoveTarget) -> u8 {
     bits
 }
 
-fn available_gimmicks<const FORMAT_ONLY: bool>(battle: &Battle, side: &SideState, slot: usize) -> Gimmicks {
+pub(crate) fn available_gimmicks<const FORMAT_ONLY: bool>(battle: &Battle, side: &SideState, slot: usize) -> Gimmicks {
     let mut g = Gimmicks::NONE;
     let allowed = battle.format.gimmicks;
     let Some(mon) = side.active(slot) else { return g };

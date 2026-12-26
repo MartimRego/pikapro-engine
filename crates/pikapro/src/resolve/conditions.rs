@@ -216,6 +216,9 @@ pub(crate) fn start(
             let m = mon_mut(battle, target);
             // `effectState.hp = Math.floor(target.maxhp / 4)`.
             m.volatile_counters.substitute_hp_halves = 2 * (m.max_hp() / 4);
+            let id = m.id as usize % crate::state::MAX_TEAM;
+            battle.memory.substitute[target.side.index()][id] = (0, 0);
+            let m = mon_mut(battle, target);
             // A substitute frees the Pokémon from a partial trap (silently).
             if m.volatiles.has(Volatiles::PARTIALLY_TRAPPED) {
                 m.volatiles.clear(Volatiles::PARTIALLY_TRAPPED);

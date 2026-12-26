@@ -621,7 +621,9 @@ pub(crate) fn illusion_end(battle: &mut Battle, holder: Position) {
         return;
     }
     let (species, level, gender) = (m.species, m.level, m.gender);
+    let as_whom = m.illusion.unwrap_or_default();
     mon_mut(battle, holder).illusion = None;
+    crate::resolve::seen::unmasked(battle, holder, as_whom);
     let target = actor(battle, holder);
     battle.emit(BattleEvent::Replace { actor: target, species, level, gender });
     let what = LineArg::Text("Illusion");
