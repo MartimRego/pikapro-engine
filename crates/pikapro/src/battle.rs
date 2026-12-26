@@ -520,9 +520,10 @@ impl Battle {
 
     /// Draws every hidden duration again (sleep, confusion, Outrage, Fire
     /// Spin turns left), given how long it has lasted: a fork played for
-    /// search then knows no more than a player does.
-    pub fn redraw_hidden(&mut self) {
-        resolve::probe::redraw_hidden(self);
+    /// search then knows no more than a player does. For the sides in `hp`
+    /// also the exact HP, which their foe sees only as a percentage.
+    pub fn redraw_hidden(&mut self, hp: [bool; 2]) {
+        resolve::probe::redraw_hidden(self, hp);
     }
 
     /// A copy without a log and with fixed dice, for probes

@@ -945,8 +945,38 @@ pub(crate) fn record_hit_counts(battle: &mut Battle, user: Position, data: &pika
 }
 
 /// Draws every hidden duration again, given how long it has lasted: a copy
-/// played for search then doesn't know what a player can't.
-pub(crate) fn redraw_hidden(battle: &mut Battle) {
+/// played for search then doesn't know what a player can't. For the sides
+/// in `hp` also what their foe can't tell of HP and substitutes: any of the
+/// values that show as the true one does.
+pub(crate) fn redraw_hidden(battle: &mut Battle, hp: [bool; 2]) {
+    let mechanics = battle.format().mechanics;
+    let active = battle.format().active_per_side();
+    let one_of = |(lo, hi): (u16, u16), rng: &mut BattleRng| lo + rng.random((hi - lo) as u32 + 1) as u16;
+    for side in SideId::BOTH.into_iter().filter(|s| hp[s.index()]) {
+        for (i, m) in battle.state.sides[side.index()].team.iter_mut().enumerate() {
+            // On the bench what is known is what it left with, and that
+            // Regenerator healed a third since.
+            let (old, max) = (m.hp, m.max_hp());
+            let left = battle.memory.shown[side.index()].left[m.id as usize % MAX_TEAM].as_mut();
+            let left = left.filter(|l| i >= active && l.hp.1 == max && (1..=old).contains(&l.hp.0));
+            let since = left.as_ref().map_or(0, |l| if l.hp.0 < old && old == max { max / 3 } else { old - l.hp.0 });
+            let range = super::seen::hp_range(mechanics, left.as_ref().map_or(old, |l| l.hp.0), max);
+            if range.0 < range.1 {
+                let hp = one_of(range, &mut battle.rng);
+                m.hp = (hp + since).min(max);
+                if let Some(l) = left {
+                    l.hp.0 = hp;
+                }
+            }
+            if m.volatiles.has(Volatiles::SUBSTITUTE) {
+                let (below, above) = &mut battle.memory.substitute[side.index()][m.id as usize % MAX_TEAM];
+                let left = &mut m.volatile_counters.substitute_hp_halves;
+                let (lo, hi) = (left.saturating_sub(*below).max(1), *left + *above);
+                *left = one_of((lo, hi), &mut battle.rng);
+                (*below, *above) = (*left - lo, hi - *left);
+            }
+        }
+    }
     for side in SideId::BOTH {
         for m in battle.state.sides[side.index()].team.iter_mut() {
             let d = &mut battle.memory.draws[side.index()][m.id as usize % MAX_TEAM];

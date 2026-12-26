@@ -943,10 +943,13 @@ pub(crate) fn seen_by<'py>(py: Python<'py>, battle: PyRef<'_, PyBattle>, side: u
     Ok(d)
 }
 
-/// Draws a battle's hidden durations again, given how long each has lasted.
+/// Draws a battle's hidden durations again, given how long each has lasted;
+/// for the sides in `hp` also their exact HP (and what their substitutes
+/// have left), among the values their foe can't tell apart.
 #[pyfunction]
-pub(crate) fn redraw_hidden(mut battle: PyRefMut<'_, PyBattle>) {
-    battle.game.battle.redraw_hidden();
+#[pyo3(signature = (battle, hp = vec![]))]
+pub(crate) fn redraw_hidden(mut battle: PyRefMut<'_, PyBattle>, hp: Vec<usize>) {
+    battle.game.battle.redraw_hidden([hp.contains(&0), hp.contains(&1)]);
 }
 
 /// Every change of one part of what `side` sees, and whether the encoding
