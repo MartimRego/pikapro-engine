@@ -1307,7 +1307,11 @@ fn spread_move_hit(
     // (`damage[i] = false`: the hit loop stops without `Update`s).
     let mut drag_failed = 0;
     if data.force_switch {
-        drag_failed = switching::force_switch(battle, targets, user, data).len();
+        let stayed = switching::force_switch(battle, targets, user, data);
+        drag_failed = stayed.len();
+        record_worked(battle, targets, &stayed);
+    } else {
+        record_worked(battle, targets, &Targets::new());
     }
     // `runEvent('DamagingHit', damagedTargets, pokemon, move, damage)`,
     // left to right (frz thaws; Static, Rough Skin, Rocky Helmet, ...).
@@ -1408,6 +1412,16 @@ fn get_damage(
 fn record_probe(battle: &mut Battle, target: Position, damage: Option<u32>) {
     if battle.rng.is_probe() {
         battle.probe.raw[target.side.index() * 2 + (target.slot as usize & 1)] += damage.unwrap_or(0);
+    }
+}
+
+/// Adds the targets a hit did something to, bar `except`, to a probe's record.
+#[inline]
+fn record_worked(battle: &mut Battle, targets: &Targets, except: &Targets) {
+    if battle.rng.is_probe() {
+        for &t in targets.iter().filter(|t| !except.contains(t)) {
+            battle.probe.worked[t.side.index() * 2 + (t.slot as usize & 1)] = true;
+        }
     }
 }
 

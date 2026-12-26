@@ -160,7 +160,6 @@ pub struct Battle {
     /// What a probed move did (`resolve::probe`; written only while the
     /// RNG is a probe's).
     pub(crate) probe: resolve::probe::ProbeRecord,
-    pub(crate) probe_worked: bool,
 }
 
 impl Battle {
@@ -220,7 +219,6 @@ impl Battle {
             legal: [LegalActions::default(); 2],
             memory: resolve::probe::Memory::default(),
             probe: resolve::probe::ProbeRecord::default(),
-            probe_worked: false,
             format,
         };
         // Showdown builds p1's Pokémon, then p2's (`setPlayer`), drawing a
@@ -483,7 +481,6 @@ impl Battle {
             legal,
             memory,
             probe,
-            probe_worked,
         } = self;
         Battle {
             format: format.clone(),
@@ -512,7 +509,6 @@ impl Battle {
             legal: *legal,
             memory: *memory,
             probe: *probe,
-            probe_worked: *probe_worked,
         }
     }
 

@@ -33,6 +33,9 @@ pub(crate) struct ProbeRecord {
     pub accuracy: [u8; 4],
     /// Critical-hit stage (0..=4), 4: certain.
     pub crit: u8,
+    /// The targets it took effect on: not one that was immune, behind a
+    /// substitute (status moves), already had the status, ...
+    pub worked: [bool; 4],
 }
 
 /// How a hidden duration was drawn.
@@ -363,7 +366,7 @@ impl Prober {
                 let t = &mut out.targets[i];
                 *t = TargetProbe {
                     aimed,
-                    works: hit || out.category == Some(MoveCategory::Status) && first.probe_worked,
+                    works: hit || out.category == Some(MoveCategory::Status) && first.probe.worked[i],
                     max: first.probe.raw[i],
                     min: first.probe.raw[i],
                     lost: before.hp as i32 - after as i32,
@@ -444,7 +447,7 @@ impl Prober {
             }
             None => data,
         };
-        b.probe_worked = moves::use_move(&mut b, user, move_id, data, Some(target), None);
+        moves::use_move(&mut b, user, move_id, data, Some(target), None);
         b
     }
 }
