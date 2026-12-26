@@ -263,9 +263,10 @@ fn merge(out: &mut Option<MoveProbe>, m: &MoveProbe, t: usize) {
 }
 
 impl Sheet {
-    fn new(battle: &Battle, side: usize) -> Sheet {
+    /// `previews`: also what each move would do.
+    fn new(battle: &Battle, side: usize, previews: bool) -> Sheet {
         let mut s = Sheet::plain(battle.as_seen_by(SideId::BOTH[side]));
-        s.ask();
+        s.ask(previews);
         s
     }
 
@@ -287,7 +288,7 @@ impl Sheet {
         }
     }
 
-    fn ask(&mut self) {
+    fn ask(&mut self, previews: bool) {
         let b = &self.seen.battle;
         let preview = SideId::BOTH.iter().any(|&x| matches!(b.issued_request(x), Request::TeamPreview { .. }));
         if preview || b.result().is_some() {
@@ -299,10 +300,10 @@ impl Sheet {
             }
         }
         self.gimmicks = Prober::gimmicks(b);
-        self.fill();
+        self.fill(previews);
     }
 
-    fn fill(&mut self) {
+    fn fill(&mut self, previews: bool) {
         let mut base = Prober::of_seen(&self.seen);
         let up: [bool; 4] = std::array::from_fn(|i| base.speed(at(i)).is_some());
         self.incoming = std::array::from_fn(|i| base.incoming(at(i)));
@@ -324,6 +325,9 @@ impl Sheet {
                     if k < 2 {
                         self.speeds[w][u] = p.speed(at(u));
                     }
+                }
+                if !previews {
+                    continue;
                 }
                 let moves = self.seen.battle.state().at(at(u)).map(|m| m.moves).unwrap_or_default();
                 for (slot, mv) in moves.iter().enumerate().take(4) {
@@ -374,7 +378,7 @@ impl Sheet {
                 }
             }
         }
-        for w in 0..4 {
+        for w in (0..4).filter(|_| previews) {
             for u in (0..4).filter(|&u| up[u]) {
                 self.answers(&mut ws, w, u, up);
                 self.sleep_talk(w, u);
@@ -751,26 +755,26 @@ impl Arrays {
 }
 
 /// Encodes `jobs` (battle, side) into the views, in order.
-fn encode_jobs(jobs: &[(&Battle, usize)], views: Vec<Row<'_>>) {
+fn encode_jobs(jobs: &[(&Battle, usize)], views: Vec<Row<'_>>, previews: bool) {
     for (&(b, side), (obs2, v)) in jobs.iter().zip(views) {
-        let sheet = Sheet::new(b, side);
+        let sheet = Sheet::new(b, side, previews);
         encode_into(&sheet.rows, side, obs2, true);
         encode(&sheet, side, v);
     }
 }
 
-fn encode_all(jobs: &[(&Battle, usize)], threads: usize) -> Arrays {
+fn encode_all(jobs: &[(&Battle, usize)], threads: usize, previews: bool) -> Arrays {
     let mut a = Arrays::new(jobs.len());
     let mut views = a.rows();
     if threads <= 1 || jobs.len() < 16 {
-        encode_jobs(jobs, views);
+        encode_jobs(jobs, views, previews);
         return a;
     }
     std::thread::scope(|s| {
         for part in jobs.chunks(jobs.len().div_ceil(threads.min(64))) {
             let rest = views.split_off(part.len());
             let mine = std::mem::replace(&mut views, rest);
-            s.spawn(move || encode_jobs(part, mine));
+            s.spawn(move || encode_jobs(part, mine, previews));
         }
     });
     a
@@ -807,14 +811,18 @@ pub(crate) fn obs3_columns(py: Python<'_>) -> PyResult<Bound<'_, PyDict>> {
 
 /// The obs3 arrays of `(battle, side)` pairs, each as that side knows the
 /// battle, with a leading batch axis, on
-/// `threads` threads with the GIL released.
+/// `threads` threads with the GIL released. Without `previews` the moves'
+/// `num_xm` say what is legal and nothing of what they would do (`now_probed`
+/// and all after it is 0): many times faster, for positions that only need a
+/// value.
 #[pyfunction]
-#[pyo3(signature = (battles, sides, threads=1))]
+#[pyo3(signature = (battles, sides, threads=1, previews=true))]
 pub(crate) fn obs3_encode_batch<'py>(
     py: Python<'py>,
     battles: &Bound<'py, PyList>,
     sides: Vec<usize>,
     threads: usize,
+    previews: bool,
 ) -> PyResult<Bound<'py, PyDict>> {
     let n = battles.len();
     if sides.len() != n {
@@ -827,7 +835,7 @@ pub(crate) fn obs3_encode_batch<'py>(
         battles.iter().map(|b| b.cast_into::<PyBattle>().map_err(PyErr::from)).collect::<PyResult<_>>()?;
     let refs: Vec<PyRef<'py, PyBattle>> = items.iter().map(|b| b.try_borrow()).collect::<Result<_, _>>()?;
     let jobs: Vec<(&Battle, usize)> = refs.iter().zip(sides).map(|(r, s)| (&r.game.battle, s)).collect();
-    let a = py.detach(|| encode_all(&jobs, threads));
+    let a = py.detach(|| encode_all(&jobs, threads, previews));
     to_dict(py, a, n)
 }
 
@@ -859,7 +867,7 @@ pub(crate) fn obs3_encode_pool<'py>(
                     jobs.push((&env.battle, side));
                     views.push(v);
                 }
-                encode_jobs(&jobs, views);
+                encode_jobs(&jobs, views, true);
                 Ok(())
             },
             |_| {},
@@ -886,7 +894,7 @@ pub(crate) fn probe_move<'py>(
     if side > 1 || user > 3 || slot > 3 || world > 3 {
         return Err(PyValueError::new_err("side is 0 or 1; user, slot and world are 0 to 3"));
     }
-    let sheet = Sheet::new(&battle.game.battle, side);
+    let sheet = Sheet::new(&battle.game.battle, side, true);
     let Some(m) = sheet.probes[world][user][slot] else { return Ok(None) };
     let d = PyDict::new(py);
     d.set_item("priority", m.priority as f32 / 10.0)?;
@@ -925,7 +933,7 @@ pub(crate) fn seen_by<'py>(py: Python<'py>, battle: PyRef<'_, PyBattle>, side: u
     if side > 1 {
         return Err(PyValueError::new_err("side must be 0 or 1"));
     }
-    let sheet = Sheet::new(&battle.game.battle, side);
+    let sheet = Sheet::new(&battle.game.battle, side, true);
     let dex = battle.game.battle.format().dex;
     let d = PyDict::new(py);
     d.set_item("state", crate::python::typed(py, &sheet.rows, dex)?)?;
