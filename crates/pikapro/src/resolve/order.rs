@@ -633,6 +633,7 @@ pub(crate) fn on_try(battle: &mut Battle, user: Position, target: Position, move
                 || super::abilities::has_ability(battle, user, pikapro_data::gen9::abilities::COMATOSE)
         }
         ids::FOLLOW_ME | ids::RAGE_POWDER => battle.format.active_per_side() > 1,
+        _ if battle.rng.is_probe() && super::probe::waits_for_target(move_id) => true,
         ids::SUCKER_PUNCH | ids::THUNDERCLAP => {
             let recharging = battle.state.at(target).is_some_and(|m| m.volatiles.has(Volatiles::MUST_RECHARGE));
             match queue::will_move_action(battle, target).map(|(_, a)| a.kind) {

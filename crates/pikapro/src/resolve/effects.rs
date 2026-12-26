@@ -104,6 +104,11 @@ pub(crate) fn hit_step_accuracy(
             _ => Some(0),
         }
     };
+    if battle.rng.is_probe() {
+        battle.probe.accuracy[target.side.index() * 2 + (target.slot as usize & 1)] =
+            acc.map_or(101, |a| a.min(100) as u8);
+        return acc != Some(0);
+    }
     match acc {
         None => true,
         Some(acc) if battle.rng.chance(acc, 100) => true,
@@ -229,6 +234,9 @@ pub(crate) fn multi_accuracy(
         Relay::True => return true,
         Relay::Num(n) if num % den == 0 => (num, den) = (n.max(0) as u32, 1),
         _ => {}
+    }
+    if battle.rng.is_probe() {
+        return num > 0;
     }
     // `randomChance(accuracy, 100)`: `random(100) < accuracy`.
     battle.rng.random(100) * den < num

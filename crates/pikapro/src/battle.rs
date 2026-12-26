@@ -153,6 +153,14 @@ pub struct Battle {
     /// Legal actions for each side's current request, computed once per
     /// request (see [`Battle::refresh_legal`]).
     pub(crate) legal: [LegalActions; 2],
+    /// What happened earlier that the state no longer says (which Pokémon
+    /// have been seen, how hidden durations were drawn). Mechanics never
+    /// read it.
+    pub(crate) memory: resolve::probe::Memory,
+    /// What a probed move did (`resolve::probe`; written only while the
+    /// RNG is a probe's).
+    pub(crate) probe: resolve::probe::ProbeRecord,
+    pub(crate) probe_worked: bool,
 }
 
 impl Battle {
@@ -210,6 +218,9 @@ impl Battle {
             handler_calls: 0,
             fresh_speeds: 0,
             legal: [LegalActions::default(); 2],
+            memory: resolve::probe::Memory::default(),
+            probe: resolve::probe::ProbeRecord::default(),
+            probe_worked: false,
             format,
         };
         // Showdown builds p1's Pokémon, then p2's (`setPlayer`), drawing a
@@ -470,6 +481,9 @@ impl Battle {
             handler_calls,
             fresh_speeds,
             legal,
+            memory,
+            probe,
+            probe_worked,
         } = self;
         Battle {
             format: format.clone(),
@@ -496,7 +510,46 @@ impl Battle {
             handler_calls: *handler_calls,
             fresh_speeds: *fresh_speeds,
             legal: *legal,
+            memory: *memory,
+            probe: *probe,
+            probe_worked: *probe_worked,
         }
+    }
+
+    /// Draws every hidden duration again (sleep, confusion, Outrage, Fire
+    /// Spin turns left), given how long it has lasted: a fork played for
+    /// search then knows no more than a player does.
+    pub fn redraw_hidden(&mut self) {
+        resolve::probe::redraw_hidden(self);
+    }
+
+    /// A copy without a log and with fixed dice, for probes
+    /// ([`crate::probe::Prober`]).
+    pub(crate) fn quiet_copy(&self) -> Battle {
+        Battle { format: self.format.clone(), rng: BattleRng::probe(0), log: EventLog::new(false), ..*self }
+    }
+
+    /// What happened earlier that the state no longer says.
+    pub fn memory(&self) -> &resolve::probe::Memory {
+        &self.memory
+    }
+
+    /// The moves and switches still queued in the turn being played, next
+    /// first. Empty between turns. Both sides': hiding the foe's from a
+    /// player is the caller's job.
+    pub fn queued(&self) -> StackVec<resolve::probe::Queued, 24> {
+        resolve::probe::queued(self)
+    }
+
+    /// Showdown's `battle.lastMove` (Copycat).
+    pub fn last_move(&self) -> Option<pikapro_data::MoveId> {
+        self.order.last_move
+    }
+
+    /// Whether a turn is being played (Showdown's `midTurn`): a switch
+    /// request then comes before the turn's remaining moves.
+    pub fn is_mid_turn(&self) -> bool {
+        self.mid_turn
     }
 
     /// Appends an event, first flushing any traced RNG draws so they appear

@@ -194,6 +194,8 @@ pub(crate) fn set_status_from(
         // `startTime = random(2, 5)`; the Champions mod uses `sample([2, 3, 3])`.
         Status::Sleep { .. } => {
             let turns = if champions { *battle.rng.sample(&[2, 3, 3]) } else { battle.rng.random_range(2, 5) as u8 };
+            let kind = if champions { super::probe::Draw::SleepChampions } else { super::probe::Draw::Sleep };
+            super::probe::remember(battle, target, |d| &mut d.sleep, kind, turns);
             Status::Sleep { turns }
         }
         other => other,

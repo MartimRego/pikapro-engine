@@ -1208,7 +1208,9 @@ fn spread_move_hit(
         if !damage_immunity(battle, t, move_id, data) {
             return None;
         }
-        get_damage(battle, user, t, move_id, data, spread, typeless, hit)
+        let d = get_damage(battle, user, t, move_id, data, spread, typeless, hit);
+        record_probe(battle, t, d.map(|h| h / 2));
+        d
     });
     let mut targets = primary.hit;
     // The damage dealt to each target (a number in Showdown).
@@ -1229,6 +1231,7 @@ fn spread_move_hit(
             }
             // `spreadDamage` floors it (`clampIntRange`).
             damages[i] = get_damage(battle, user, t, move_id, data, spread, typeless, hit).map(|h| h / 2);
+            record_probe(battle, t, damages[i]);
         }
         if !immune.is_empty() {
             // `targets[i] = false` for them. With nothing else hit,
@@ -1398,6 +1401,14 @@ fn get_damage(
         return Some(2 * d);
     }
     roll_damage(battle, user, target, move_id, data, spread, typeless, hit).map(|d| 2 * d)
+}
+
+/// Adds a hit's damage to a probe's record (`resolve::probe`).
+#[inline]
+fn record_probe(battle: &mut Battle, target: Position, damage: Option<u32>) {
+    if battle.rng.is_probe() {
+        battle.probe.raw[target.side.index() * 2 + (target.slot as usize & 1)] += damage.unwrap_or(0);
+    }
 }
 
 /// Showdown's `runMoveEffects`: a move's primary effects on each target, in
@@ -1655,6 +1666,9 @@ fn roll_damage_inner(
         crit = events::run_check(battle, Event::CriticalHit, target, None, effect, Some(data)).is_truthy();
     }
     battle.move_state.hit_data_mut(target).crit = crit;
+    if battle.rng.is_probe() {
+        battle.probe.crit = if power::will_crit(move_id) { 4 } else { crit_ratio as u8 };
+    }
     // `runEvent('BasePower', source, target, move, basePower, true)`: the
     // move's own `onBasePower`, if it has one, sorts with the rest (Helping
     // Hand 10, Charge 9, the terrains 6, then priority 0). 0 deals 0 damage.

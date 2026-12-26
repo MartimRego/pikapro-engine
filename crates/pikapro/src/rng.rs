@@ -56,6 +56,9 @@ enum Backend {
     Xoshiro([u64; 4]),
     Gen5(u64),
     Sodium([u8; 32]),
+    /// Fixed dice for `resolve::probe`: every draw is its highest value (a
+    /// chance fails), but the damage roll is this one.
+    Probe(u8),
 }
 
 /// Deterministic RNG. `Clone` produces an identical, independent stream,
@@ -224,13 +227,35 @@ impl BattleRng {
                 (*s >> 32) as u32
             }
             Backend::Sodium(key) => sodium_next(key),
+            Backend::Probe(_) => u32::MAX,
         }
+    }
+
+    /// Fixed dice for a probe with damage roll `roll` (0: highest damage).
+    pub(crate) fn probe(roll: u8) -> BattleRng {
+        BattleRng { backend: Backend::Probe(roll), trace: None }
+    }
+
+    /// Whether this is a probe's.
+    #[inline]
+    pub(crate) fn is_probe(&self) -> bool {
+        matches!(self.backend, Backend::Probe(_))
     }
 
     /// Uniform integer in `0..n` — Showdown's `random(n)`:
     /// `floor(next * n / 2^32)`.
     #[inline]
     pub fn random(&mut self, n: u32) -> u32 {
+        if let Backend::Probe(roll) = self.backend {
+            // 16: the damage roll; 20: the 2-to-5 hits table: 3 hits, or
+            // the fewest with the lowest roll.
+            return match n {
+                16 => roll as u32,
+                20 if roll == 15 => 0,
+                20 => 10,
+                _ => n.saturating_sub(1),
+            };
+        }
         let x = ((self.raw() as u64 * n as u64) >> 32) as u32;
         self.record(n, x);
         x
@@ -287,6 +312,7 @@ impl BattleRng {
                 Some(Seed::ShowdownGen5([(s >> 48) as u16, (s >> 32) as u16, (s >> 16) as u16, s as u16]))
             }
             Backend::Sodium(key) => Some(Seed::Sodium(key)),
+            Backend::Probe(_) => None,
         }
     }
 }

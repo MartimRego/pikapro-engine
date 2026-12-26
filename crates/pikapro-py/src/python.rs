@@ -1843,17 +1843,23 @@ impl PyBattlePool {
         Ok(d)
     }
 
+    /// The obs3 arrays (`pikapro.obs3_columns`) of `(battle, side)` pairs,
+    /// encoded on the pool's threads with the GIL released.
+    fn obs3<'py>(&self, py: Python<'py>, pairs: Vec<(usize, usize)>) -> PyResult<Bound<'py, PyDict>> {
+        let n = self.pool.len();
+        if let Some((b, side)) = pairs.iter().find(|&&(b, side)| b >= n || side > 1) {
+            return Err(PyIndexError::new_err(format!("no battle {b} (0 to {}) or side {side}", n.saturating_sub(1))));
+        }
+        crate::obs3::obs3_encode_pool(py, &self.pool, pairs)
+    }
+
     /// Native obs2 encodings of a list of `(battle, side)` pairs: a dict of
     /// the 12 obs2 arrays with leading batch axis `(len(pairs), ...)`, as
     /// `pikapro.obs2_encode_batch` (encoded from each battle's current
     /// state, on the pool's threads, GIL released). `pairs=None` encodes
     /// every battle's side 0 then side 1.
     #[pyo3(signature = (pairs=None))]
-    fn obs2<'py>(
-        &self,
-        py: Python<'py>,
-        pairs: Option<&Bound<'py, PyAny>>,
-    ) -> PyResult<Bound<'py, PyDict>> {
+    fn obs2<'py>(&self, py: Python<'py>, pairs: Option<&Bound<'py, PyAny>>) -> PyResult<Bound<'py, PyDict>> {
         let n = self.pool.len();
         let mut out: Vec<(usize, usize)> = Vec::new();
         match pairs {
@@ -1864,13 +1870,11 @@ impl PyBattlePool {
                 }
             }
             Some(obj) => {
-                let items: Vec<Bound<'_, PyAny>> = obj
-                    .extract()
-                    .map_err(|_| PyTypeError::new_err("pairs must be a list of (battle, side) pairs"))?;
+                let items: Vec<Bound<'_, PyAny>> =
+                    obj.extract().map_err(|_| PyTypeError::new_err("pairs must be a list of (battle, side) pairs"))?;
                 for item in items {
-                    let pair: (i64, i64) = item
-                        .extract()
-                        .map_err(|_| PyTypeError::new_err("each pair must be (battle, side) ints"))?;
+                    let pair: (i64, i64) =
+                        item.extract().map_err(|_| PyTypeError::new_err("each pair must be (battle, side) ints"))?;
                     let (b, side) = pair;
                     if b < 0 || b as usize >= n {
                         return Err(PyIndexError::new_err(format!(
@@ -1900,9 +1904,8 @@ impl PyBattlePool {
         let format = &cfg.format;
         let mut parsed: Vec<(usize, Arc<[TeamSheet; 2]>)> = Vec::with_capacity(items.len());
         for item in items {
-            let (pos, pair): (usize, (String, String)) = item
-                .extract()
-                .map_err(|_| PyTypeError::new_err("each update must be (position, (team1, team2))"))?;
+            let (pos, pair): (usize, (String, String)) =
+                item.extract().map_err(|_| PyTypeError::new_err("each update must be (position, (team1, team2))"))?;
             let sheets = [
                 game::parse_team(&pair.0, format).map_err(|e| err(format!("p1 {e}")))?,
                 game::parse_team(&pair.1, format).map_err(|e| err(format!("p2 {e}")))?,
@@ -2427,6 +2430,10 @@ fn _pikapro(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(type_chart, m)?)?;
     m.add_function(wrap_pyfunction!(crate::obs2::obs2_encode, m)?)?;
     m.add_function(wrap_pyfunction!(crate::obs2::obs2_encode_batch, m)?)?;
+    m.add_function(wrap_pyfunction!(crate::obs3::obs3_columns, m)?)?;
+    m.add_function(wrap_pyfunction!(crate::obs3::obs3_encode_batch, m)?)?;
+    m.add_function(wrap_pyfunction!(crate::obs3::probe_move, m)?)?;
+    m.add_function(wrap_pyfunction!(crate::obs3::redraw_hidden, m)?)?;
     m.add_function(wrap_pyfunction!(to_id, m)?)?;
     m.add_function(wrap_pyfunction!(_wilson, m)?)?;
     m.add_function(wrap_pyfunction!(_panic, m)?)?;

@@ -31,6 +31,7 @@ pub(crate) mod endless;
 mod field;
 mod handlers;
 mod moves;
+pub(crate) mod probe;
 mod protect;
 mod queue;
 mod secondaries;
@@ -741,6 +742,7 @@ pub(crate) fn switch_in(battle: &mut Battle, incoming: MonRef, slot: usize, from
     // What Baton Pass hands over (`copyVolatileFrom`).
     let mut passed = None;
     let mut copy_volatile = false;
+    let mut passed_by = incoming.id;
     if let Some((out, skip)) =
         battle.state.at(pos).filter(|m| !m.is_fainted()).map(|m| (m.id, m.skip_before_switch_out))
     {
@@ -764,6 +766,7 @@ pub(crate) fn switch_in(battle: &mut Battle, incoming: MonRef, slot: usize, from
         // ability's and item's `End`.
         run_mon_event(battle, pikapro_data::Event::SwitchOut, pos);
         events::end_held(battle, pos);
+        passed_by = out;
         let out = MonRef { side: incoming.side, id: out };
         // `queue.cancelAction(oldActive)`, which keeps its `runSwitch`.
         battle.queue.retain(|a| a.mon != Some(out) || a.kind == ActionKind::RunSwitch);
@@ -813,6 +816,7 @@ pub(crate) fn switch_in(battle: &mut Battle, incoming: MonRef, slot: usize, from
     // `allies` leave it out. The slot is left unfilled. The slot it
     // fainted in still holds it (`side.active[pos] = pokemon` sets only
     // the new one).
+    battle.memory.seen[incoming.side.index()] |= 1 << incoming.id;
     if side.team[slot].is_fainted() {
         side.active[slot] = None;
         stale_switch_in(battle, incoming, slot, position);
@@ -857,6 +861,11 @@ pub(crate) fn switch_in(battle: &mut Battle, incoming: MonRef, slot: usize, from
     }
     if let Some(passed) = passed {
         order::copy_volatiles(mon, passed, battle.format.dex);
+    }
+    if copy_volatile {
+        // The confusion passed on was drawn for the outgoing Pokémon.
+        let draws = &mut battle.memory.draws[incoming.side.index()];
+        draws[incoming.id as usize].confusion = draws[passed_by as usize].confusion;
     }
     status::switch_in(mon);
     conditions::switched_in(battle, pos, carried);

@@ -219,6 +219,8 @@ pub(crate) fn add_volatile_from(
             let axe_kick = effect == super::events::Effect::Move(ids::AXE_KICK);
             let min = if axe_kick { 3 } else { 2 };
             let time = battle.rng.random_range(min, 6) as u8;
+            let kind = if axe_kick { super::probe::Draw::ConfusionAxeKick } else { super::probe::Draw::Confusion };
+            super::probe::remember(battle, target, |d| &mut d.confusion, kind, time);
             mon_mut(battle, target).volatile_counters.confusion = time;
             true
         }

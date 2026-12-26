@@ -108,6 +108,13 @@ pub mod util;
 
 pub use pikapro_data as data;
 
+/// What-if questions about a position, for encoders and search.
+pub mod probe {
+    pub use crate::resolve::probe::{
+        Draw, Drawn, Draws, KnownDuration, Memory, MoveProbe, Prober, Queued, TargetProbe,
+    };
+}
+
 pub use battle::{Battle, BattleOptions, Progress};
 pub use choice::{Choice, ChoiceError, SlotAction, Target, TeamOrder};
 pub use event::{BattleEvent, EventLog};

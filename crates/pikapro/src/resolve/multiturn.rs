@@ -131,6 +131,13 @@ pub(crate) fn try_move(
     if !is_two_turn(move_id) {
         return true;
     }
+    if battle.rng.is_probe() {
+        // A probe asks for the attack itself, after its charging turn.
+        if matches!(move_id, ids::METEOR_BEAM | ids::ELECTRO_SHOT) && charging(battle, user) != Some(move_id) {
+            boosts::boost(battle, user, StatBoosts::new([0, 0, 1, 0, 0, 0, 0]), Some(user), false, false);
+        }
+        return true;
+    }
     // `attacker.removeVolatile(move.id)`: the second turn.
     if charging(battle, user) == Some(move_id) {
         mon_mut(battle, user).volatiles.clear(Volatiles::CHARGING);
@@ -515,6 +522,7 @@ pub(crate) fn add_volatile(battle: &mut Battle, target: Position, id: &str) -> O
         // `onStart`: the true duration is drawn; the move is the one
         // being used (`effect.id`).
         let true_duration = battle.rng.random_range(2, 4) as u8;
+        super::probe::remember(battle, target, |d| &mut d.locked, super::probe::Draw::Locked, true_duration);
         let move_id = battle.active_move.map_or(ids::OUTRAGE, |(_, m)| m);
         let c = &mut mon_mut(battle, target).volatile_counters;
         c.locked_move = 2;

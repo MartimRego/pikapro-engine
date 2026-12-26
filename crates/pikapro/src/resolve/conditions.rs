@@ -226,10 +226,13 @@ pub(crate) fn start(
         Volatiles::PARTIALLY_TRAPPED => {
             let Some(m) = move_id else { return Some(false) };
             // `durationCallback`: Grip Claw makes it 8 turns.
-            let duration = match super::items::held::binding_duration(battle, source) {
+            let fixed = super::items::held::binding_duration(battle, source);
+            let duration = match fixed {
                 Some(d) => d,
                 None => battle.rng.random_range(5, 7) as u8,
             };
+            let kind = if fixed.is_some() { super::probe::Draw::TrapGripClaw } else { super::probe::Draw::Trap };
+            super::probe::remember(battle, target, |d| &mut d.trapped, kind, duration);
             let (a, of) = (actor(battle, target), actor(battle, source));
             let effect = VolatileEffect::PartiallyTrapped(m);
             battle.emit(BattleEvent::EffectStart { actor: a, effect, of: Some(of), from: None });

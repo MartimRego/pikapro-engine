@@ -811,6 +811,7 @@ fn rest(battle: &mut Battle, pos: Position) -> Outcome {
             battle.rng.random_range(2, 5);
         }
     }
+    super::probe::remember(battle, pos, |d| &mut d.sleep, super::probe::Draw::Rest, 3);
     let mon = mon_mut(battle, pos);
     mon.status = Status::Sleep { turns: 3 };
     // `setStatus('slp', source, move)`: its own source.

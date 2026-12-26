@@ -31,6 +31,8 @@ mod obs2;
 #[cfg(feature = "python")]
 mod obs2_layout;
 #[cfg(feature = "python")]
+mod obs3;
+#[cfg(feature = "python")]
 mod python;
 #[cfg(feature = "python")]
 mod rl;
