@@ -2,7 +2,7 @@
 //!
 //! Everything here is read off [`Battle::as_seen_by`], never off the battle:
 //! two battles whose logs read the same to the player encode the same. The
-//! arrays are obs2's twelve over that view (`v_cat_p`, ...; obs2 itself
+//! arrays are obs2's twelve over that view (`cat_vp`, ...; obs2 itself
 //! stays as it is, so nets trained on it are unaffected) and six of its own:
 //!
 //! * What each active Pokémon's moves would do now, to each target, by the
@@ -779,7 +779,8 @@ fn encode_all(jobs: &[(&Battle, usize)], threads: usize) -> Arrays {
 fn to_dict<'py>(py: Python<'py>, a: Arrays, n: usize) -> PyResult<Bound<'py, PyDict>> {
     let d = PyDict::new(py);
     for (k, v) in a.seen.to_dict(py, Some(n))?.iter() {
-        d.set_item(format!("v_{}", k.extract::<String>()?), v)?;
+        // `cat_p` as the player sees it: `cat_vp`.
+        d.set_item(k.extract::<String>()?.replacen('_', "_v", 1), v)?;
     }
     d.set_item("num_xp", PyArray1::from_vec(py, a.p_num).reshape([n, 12, P_NUM])?)?;
     d.set_item("cat_xp", PyArray1::from_vec(py, a.p_cat).reshape([n, 12, P_CAT])?)?;
