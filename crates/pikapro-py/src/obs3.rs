@@ -494,26 +494,26 @@ fn encode_all(jobs: &[(&Battle, usize)], threads: usize) -> Arrays {
 
 fn to_dict<'py>(py: Python<'py>, a: Arrays, n: usize) -> PyResult<Bound<'py, PyDict>> {
     let d = PyDict::new(py);
-    d.set_item("xp_num", PyArray1::from_vec(py, a.p_num).reshape([n, 12, P_NUM])?)?;
-    d.set_item("xp_cat", PyArray1::from_vec(py, a.p_cat).reshape([n, 12, P_CAT])?)?;
-    d.set_item("xm_num", PyArray1::from_vec(py, a.m_num).reshape([n, M_ROWS, M_NUM])?)?;
-    d.set_item("xm_cat", PyArray1::from_vec(py, a.m_cat).reshape([n, M_ROWS, M_CAT])?)?;
-    d.set_item("xf_num", PyArray1::from_vec(py, a.f_num).reshape([n, F_NUM])?)?;
-    d.set_item("xf_cat", PyArray1::from_vec(py, a.f_cat).reshape([n, F_CAT])?)?;
+    d.set_item("num_xp", PyArray1::from_vec(py, a.p_num).reshape([n, 12, P_NUM])?)?;
+    d.set_item("cat_xp", PyArray1::from_vec(py, a.p_cat).reshape([n, 12, P_CAT])?)?;
+    d.set_item("num_xm", PyArray1::from_vec(py, a.m_num).reshape([n, M_ROWS, M_NUM])?)?;
+    d.set_item("cat_xm", PyArray1::from_vec(py, a.m_cat).reshape([n, M_ROWS, M_CAT])?)?;
+    d.set_item("num_xf", PyArray1::from_vec(py, a.f_num).reshape([n, F_NUM])?)?;
+    d.set_item("cat_xf", PyArray1::from_vec(py, a.f_cat).reshape([n, F_CAT])?)?;
     Ok(d)
 }
 
-/// The obs3 arrays' column names: `xp_num`, `xp_cat`, `xm_num`, `xm_cat`,
-/// `xf_num`, `xf_cat`.
+/// The obs3 arrays' column names: `num_xp`, `cat_xp`, `num_xm`, `cat_xm`,
+/// `num_xf`, `cat_xf`.
 #[pyfunction]
 pub(crate) fn obs3_columns(py: Python<'_>) -> PyResult<Bound<'_, PyDict>> {
     let d = PyDict::new(py);
-    d.set_item("xp_num", p_names())?;
-    d.set_item("xp_cat", ["queued_move"])?;
-    d.set_item("xm_num", m_names())?;
-    d.set_item("xm_cat", ["now_type", "now_category", "mega_type", "mega_category"])?;
-    d.set_item("xf_num", F_NAMES)?;
-    d.set_item("xf_cat", ["last_move"])?;
+    d.set_item("num_xp", p_names())?;
+    d.set_item("cat_xp", ["queued_move"])?;
+    d.set_item("num_xm", m_names())?;
+    d.set_item("cat_xm", ["now_type", "now_category", "mega_type", "mega_category"])?;
+    d.set_item("num_xf", F_NAMES)?;
+    d.set_item("cat_xf", ["last_move"])?;
     Ok(d)
 }
 
